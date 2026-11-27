@@ -1,0 +1,9 @@
+The Codebot.Networking.DevTools unit controls a Chromium based browser such as Google Chrome, Microsoft Edge, Brave, or Chromium using the Chrome DevTools Protocol. Start the browser with a remote debugging port and a separate profile, for example:
+
+google-chrome --remote-debugging-port=9222 --user-data-dir=$HOME/.chrome-debug
+
+- TDevToolsBrowser uses the browser's http endpoints to read its version and protocol, list its targets and tabs, find a tab by index, id, or text in its url or title, and open, activate, or close tabs.
+- TDevToolsSession connects to one tab. Call sends any protocol method and returns the reply, CallJson returns just its result, and events such as Page.loadEventFired or Runtime.consoleAPICalled are queued as they arrive so you can wait for them, poll for them, or read them in order.
+- The session also has shortcuts to evaluate JavaScript, navigate, reload, move through history, read the html or text of the page or of an element, wait for an element, click, focus, type, press keys, save screenshots and pdfs, list the scripts the page has loaded and read their source, and read cookies.
+
+Errors from the browser, JavaScript exceptions, timeouts, and lost connections raise EDevToolsError. JsQuote turns text into a string literal which you can place inside JavaScript.

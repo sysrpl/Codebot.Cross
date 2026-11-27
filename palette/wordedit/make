@@ -1,0 +1,4 @@
+#!/bin/bash
+../../../../lazarus/tools/lazres ../../source/codebot_wordedit_design/palette_icons.res \
+	TWordEdit.bmp \
+	TWordEditMenu.bmp

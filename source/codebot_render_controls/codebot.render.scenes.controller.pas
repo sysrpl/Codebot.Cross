@@ -282,72 +282,80 @@ var
 begin
   if Assigned(FOnInput) then
     FOnInput(Sender, Event);
-  case Event.type_ of
-    SDL_KEYDOWN, SDL_KEYUP:
-      begin
-        Key := Default(TSceneKeyArgs);
-        Key.Key := VirtualKey(Event.key.keysym.sym);
-        if (Key.Key = 0) or (FScene = nil) then
-          Exit;
-        Key.Shift := ShiftKeys;
-        Key.Repeated := Event.key.repeat_ <> 0;
-        if Event.type_ = SDL_KEYUP then
-          FScene.DoKeyUp(Key)
-        else
-          FScene.DoKeyDown(Key);
-      end;
-    SDL_TEXTINPUT:
-      begin
-        S := PAnsiChar(@Event.text.text[0]);
-        { Control characters such as backspace arrive as key down events }
-        if (S = '') or (S[1] < ' ') or (S[1] = #127) or (FScene = nil) then
-          Exit;
-        Text := Default(TSceneTextArgs);
-        Text.Text := S;
-        FScene.DoTextInput(Text);
-      end;
-    SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEMOTION:
-      begin
-        Mouse := Default(TSceneMouseArgs);
-        if Event.type_ = SDL_MOUSEMOTION then
+  { The scene is locked against its logic thread while it is given input }
+  if FScene <> nil then
+    FScene.Lock;
+  try
+    case Event.type_ of
+      SDL_KEYDOWN, SDL_KEYUP:
         begin
-          Mouse.Button := buttonNone;
-          Mouse.X := Event.motion.x;
-          Mouse.Y := Event.motion.y;
-        end
-        else
+          Key := Default(TSceneKeyArgs);
+          Key.Key := VirtualKey(Event.key.keysym.sym);
+          if (Key.Key = 0) or (FScene = nil) then
+            Exit;
+          Key.Shift := ShiftKeys;
+          Key.Repeated := Event.key.repeat_ <> 0;
+          if Event.type_ = SDL_KEYUP then
+            FScene.DoKeyUp(Key)
+          else
+            FScene.DoKeyDown(Key);
+        end;
+      SDL_TEXTINPUT:
         begin
-          Mouse.Button := SceneButton(Event.button.button);
-          Mouse.X := Event.button.x;
-          Mouse.Y := Event.button.y;
+          S := PAnsiChar(@Event.text.text[0]);
+          { Control characters such as backspace arrive as key down events }
+          if (S = '') or (S[1] < ' ') or (S[1] = #127) or (FScene = nil) then
+            Exit;
+          Text := Default(TSceneTextArgs);
+          Text.Text := S;
+          FScene.DoTextInput(Text);
         end;
-        { Track the mouse for scenes and widgets which ask where it is }
-        Mouse.XRel := Mouse.X - FMouseX;
-        Mouse.YRel := Mouse.Y - FMouseY;
-        FMouseX := Mouse.X;
-        FMouseY := Mouse.Y;
-        Mouse.Shift := ShiftKeys;
-        if FScene = nil then
-          Exit;
-        case Event.type_ of
-          SDL_MOUSEBUTTONDOWN: FScene.DoMouseDown(Mouse);
-          SDL_MOUSEBUTTONUP: FScene.DoMouseUp(Mouse);
-        else
-          FScene.DoMouseMove(Mouse);
+      SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEMOTION:
+        begin
+          Mouse := Default(TSceneMouseArgs);
+          if Event.type_ = SDL_MOUSEMOTION then
+          begin
+            Mouse.Button := buttonNone;
+            Mouse.X := Event.motion.x;
+            Mouse.Y := Event.motion.y;
+          end
+          else
+          begin
+            Mouse.Button := SceneButton(Event.button.button);
+            Mouse.X := Event.button.x;
+            Mouse.Y := Event.button.y;
+          end;
+          { Track the mouse for scenes and widgets which ask where it is }
+          Mouse.XRel := Mouse.X - FMouseX;
+          Mouse.YRel := Mouse.Y - FMouseY;
+          FMouseX := Mouse.X;
+          FMouseY := Mouse.Y;
+          Mouse.Shift := ShiftKeys;
+          if FScene = nil then
+            Exit;
+          case Event.type_ of
+            SDL_MOUSEBUTTONDOWN: FScene.DoMouseDown(Mouse);
+            SDL_MOUSEBUTTONUP: FScene.DoMouseUp(Mouse);
+          else
+            FScene.DoMouseMove(Mouse);
+          end;
         end;
-      end;
-    SDL_MOUSEWHEEL:
-      begin
-        if FScene = nil then
-          Exit;
-        Wheel := Default(TSceneWheelArgs);
-        Wheel.Delta := Event.wheel.y;
-        { The wheel turns under the last known mouse position }
-        Wheel.X := FMouseX;
-        Wheel.Y := FMouseY;
-        Wheel.Shift := ShiftKeys;
-        FScene.DoMouseWheel(Wheel);
-      end;
+      SDL_MOUSEWHEEL:
+        begin
+          if FScene = nil then
+            Exit;
+          Wheel := Default(TSceneWheelArgs);
+          Wheel.Delta := Event.wheel.y;
+          { The wheel turns under the last known mouse position }
+          Wheel.X := FMouseX;
+          Wheel.Y := FMouseY;
+          Wheel.Shift := ShiftKeys;
+          FScene.DoMouseWheel(Wheel);
+        end;
+    end;
+  finally
+    if FScene <> nil then
+      FScene.Unlock;
   end;
 end;
 
@@ -373,8 +381,16 @@ begin
   finally
     FLock.Leave;
   end;
-  { Dialogs which closed on the main thread deliver their events here }
-  PlatformDispatch;
+  { Dialogs which closed on the main thread deliver their events here, with
+    the scene locked against its logic thread }
+  if FScene <> nil then
+    FScene.Lock;
+  try
+    PlatformDispatch;
+  finally
+    if FScene <> nil then
+      FScene.Unlock;
+  end;
   if Changed then
   begin
     FreeScene;

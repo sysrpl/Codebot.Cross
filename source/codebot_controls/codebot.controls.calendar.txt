@@ -1,0 +1,12 @@
+The Codebot.Controls.Calendar unit gives you controls for picking a date.
+
+| Control | Description |
+| --- | --- |
+| TDatePicker | Shows the days of a month in a grid to pick a date from, with buttons to show the month before and after. Today is outlined, the picked date is highlighted, and days of the months before and after are grayed. |
+| TDatePopupEdit | An edit for a date which drops down a date picker. The date is shown in the short date format of the system. |
+
+In a date picker the arrow keys move the date by a day or a week, page up and page down by a month, and home and end to the first or last day of the month. Clicking a day or pressing return invokes OnSelect, and the mouse wheel shows the month before or after. Set MondayFirst to True to start weeks on Monday.
+
+In a date edit you can type a date in the short date format of the system or in the form 2026-10-24. The date changes when you press return or the edit loses the focus, and text which is not a date is replaced by the date.
+
+The unit also gives you DateToIsoText and TryTextToDate, which convert dates to and from text in the form 2026-10-24, and TPopupDateForm, the popup holding a date picker.

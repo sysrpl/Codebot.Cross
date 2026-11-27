@@ -94,11 +94,18 @@ Controls draw their buttons, borders, headers, footers, and selections using the
 | TThinButton | A flat button that can show an image from an image strip. It can be a plain button, a drop down or dialog button with an arrow or ellipsis area, a spin button with up and down areas, or a splitter. |
 | TSlideBar | A vertical or horizontal track bar. |
 | TSlideEdit | An edit for a number between Min and Max with a spin button. The user can type a number, use the arrow keys, or press the button to pop up a slide bar and drag it. |
+| TListEdit | An edit with a button that drops down a list of strings to choose from. |
+| TCheckListEdit | An edit with a button that drops down a list of strings with check boxes, showing the checked strings. |
 | THuePicker | Picks a hue from a bar or a color wheel. |
 | TSaturationPicker | Picks the saturation and lightness of a hue. |
 | TAlphaPicker | Picks the transparency of a color. |
 | TAnglePicker | A round dial with a hand the user drags to pick an angle. |
 | TColorSlideEdit | A slide edit for one part of a color. |
+| TColorEdit | An edit for a color which drops down a grid of twenty colors, with an Other button to pick any color using the advanced color dialog. |
+| TDatePicker | Shows the days of a month in a grid to pick a date from. |
+| TDatePopupEdit | An edit for a date which drops down a date picker. |
+| TInspector | A list of named values in two columns which the user can edit, with editors for text, numbers, dates, colors, fonts, folders, images, and more. |
+| TPropertyInspector | An inspector which shows the published properties of any object and lets the user change them, with the properties of objects such as fonts nested under them. |
 | TDrawImage | Shows an image centered, fit, filled, stretched, or tiled, and can desaturate or colorize it. |
 | TDrawBox, TDrawPanel | A graphic control and a windowed control that you draw yourself in OnDraw. |
 | TIndeterminateProgress | Shows an animated status icon beside its caption while work is in progress. |
@@ -106,6 +113,8 @@ Controls draw their buttons, borders, headers, footers, and selections using the
 | TBanner | Draws a background, a logo, a title, and a subtitle across the top of a form. |
 | TSizingPanel | A panel with padding and a background, which the user can resize by dragging its splitter. |
 | TCaptionBox | A panel with a caption along its top, which uses the active caption colors while a control inside it has the focus. |
+| TPaneControl | Shows one of several panes below a header of tabs, with buttons to scroll the tabs and close the active pane. |
+| TFolderView | A stack of folders in the style of the Outlook bar. The items of the selected folder are shown between the headers as large images or glyphs above their captions. |
 | THeaderBar | A row of column headers the user can resize. |
 | TDrawList | A scrolling list you draw yourself in OnDrawItem, whose items can contain buttons. |
 | TDrawTextList | A scrolling list of strings. |
@@ -172,12 +181,18 @@ Codebot.Platform.LCL provides the bitmaps, clipboard, windows, and dialogs used 
 | Codebot.Controls | Contains TSurfaceGraphicControl, TSurfaceCustomControl, TSurfaceForm, and ArrangeControls. |
 | Codebot.Controls.Banner | Contains TBanner and TBannerForm. |
 | Codebot.Controls.Buttons | Contains TThinButton. |
-| Codebot.Controls.Colors | Contains the color and angle pickers and TColorSlideEdit. |
-| Codebot.Controls.Containers | Contains TSizingPanel and TCaptionBox. |
-| Codebot.Controls.Edits | Contains TSlideEdit. |
+| Codebot.Controls.Calendar | Contains TDatePicker and TDatePopupEdit. |
+| Codebot.Controls.Colors | Contains the color and angle pickers, TColorSlideEdit, and TColorSwatchGrid. |
+| Codebot.Controls.ColorEdit | Contains TColorEdit. |
+| Codebot.Controls.Containers | Contains TSizingPanel, TCaptionBox, and TFolderView. |
+| Codebot.Controls.Edits | Contains TCustomPopupEdit, TSlideEdit, TListEdit, and TCheckListEdit. |
 | Codebot.Controls.Extras | Contains TDrawImage, TDrawBox, TDrawPanel, TIndeterminateProgress, and TStepBubbles. |
 | Codebot.Controls.Grids | Contains TScrollWindow and TContentGrid. |
 | Codebot.Controls.Highlighter | Contains TControlHighlighter. |
+| Codebot.Controls.Inspector | Contains TInspector, its editors, and TInspectObject. |
+| Codebot.Controls.Inspector.Editors | Contains the standard kinds of editor for a TInspector. |
+| Codebot.Controls.Inspector.Properties | Contains TPropertyInspector. |
+| Codebot.Controls.Panes | Contains TPaneControl and TPaneSheet. |
 | Codebot.Controls.Scrolling | Contains THeaderBar, TDrawList, TDrawTextList, and TDetailsList. |
 | Codebot.Controls.Sliders | Contains TSlideBar. |
 | Codebot.Controls.Tooltips | Contains Tipify. |

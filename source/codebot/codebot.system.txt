@@ -5,7 +5,7 @@ It gives you:
 - Float, the floating point type used everywhere in the library, along with the other basic types.
 - TArrayList<T>, which extends dynamic arrays so they can push and pop, sort, search, filter, reverse, and join their items. StringArray, IntArray, Int64Array, and FloatArray already know how to sort and join their items. TStack<T> is a fixed size stack.
 - Routines for math, time, strings, and files, including ConfigAppDir and ConfigAppFile, which find where your program should keep its settings.
-- Helpers that add methods to strings, integers, dates, and TStrings, so you can write things like `S.Trim.ToUpper` or `S.Split(',')`.
+- Helpers that add methods to strings, integers, dates, and TStrings, so you can write things like `S.Trim.ToUpper` or `S.Split(',')`. Dates can find the start and end of their day, the first, middle, and last of their month, and the months before and after, as in `D.LastOfMonth`.
 - Named values and named strings, which are simple dictionaries keyed by name.
 - Delegates, which let an event have any number of subscribers, and TChangeNotifier, which tells owners when something changes.
 - TNullStream, which counts the bytes written to it without storing them.

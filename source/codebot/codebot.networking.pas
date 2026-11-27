@@ -98,6 +98,7 @@ type
     FSSLConnected: Boolean;
     FTimeout: LongWord;
     FTimer: Double;
+    FLastError: LongInt;
     procedure SetBlocking(Value: Boolean);
     procedure TimerReset;
     function TimerExpired: Boolean;
@@ -127,6 +128,13 @@ type
     function Read(var Buffer; BufferSize: LongWord): Integer; overload;
     { Read from a client or remote socket to text }
     function Read(out Text: string; BufferSize: LongWord = $10000): Integer; overload;
+    { Read exactly BufferSize bytes returning false if the connection closes or
+      no data arrives within the timeout period }
+    function ReadAll(var Buffer; BufferSize: LongWord): Boolean;
+    { Wait up to Timeout milliseconds for data to arrive, returning true if
+      data can be read or the peer closed the connection. A Timeout of zero
+      checks without waiting. }
+    function Wait(Timeout: LongWord): Boolean;
     { Write a buffer to a client or remote socket }
     function Write(var Buffer; BufferSize: LongWord): Integer; overload;
     { Write text to a client or remote socket }
@@ -157,6 +165,9 @@ type
     property Timeout: LongWord read FTimeout write FTimeout;
     { Connected is true when a socket is valid and active }
     property Connected: Boolean read GetConnected;
+    { The error code of the last failed read or write, which can be compared
+      to the E constants in Codebot.Interop.Sockets such as ECONNRESET }
+    property LastError: LongInt read FLastError;
   end;
 
 { TTransmitEvent can be reused to indicate progress of socket reading or writing.
@@ -188,6 +199,7 @@ class function TAddressName.Create(Address: LongWord): TAddressName;
 var
   Addr: TInAddr;
 begin
+  SocketsInit;
   Addr.s_addr := Address;
   Result.FAddress := Addr.s_addr;
   Result.FHost := inet_ntoa(Addr);
@@ -408,6 +420,9 @@ end;
 function TSocket.Listen(const Address: TAddressName; Port: Word): Boolean;
 var
   Addr: TSockAddr;
+  {$ifndef windows}
+  Reuse: LongInt;
+  {$endif}
 begin
   Result := False;
   Close;
@@ -423,6 +438,13 @@ begin
     FHandle := socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if FHandle = INVALID_SOCKET then
     Exit;
+  {$ifndef windows}
+  { Allow a restarted server to bind its port while old connections linger
+    in the TIME_WAIT state. Windows is skipped because there the option lets
+    two servers share one port. }
+  Reuse := 1;
+  setsockopt(FHandle, SOL_SOCKET, SO_REUSEADDR, @Reuse, SizeOf(Reuse));
+  {$endif}
   FillChar(Addr, SizeOf(Addr), 0);
   Addr.sin_family := AF_INET;
   if FAddress.Resolve then
@@ -490,23 +512,10 @@ begin
   Result := True;
 end;
 
-{$ifdef windows}
-function GetErrno: Integer;
-begin
-  Result := WSAGetLastError;
-end;
-{$else}
-{$ifdef darwin}
-function __errno_location: PInteger; cdecl; external 'c' name '__error';
-{$else}
-function __errno_location: PInteger; cdecl; external 'c' name '__errno_location';
-{$endif}
-
-function GetErrno: Integer;
-begin
-  Result := __errno_location^;
-end;
-{$endif}
+const
+  { The SSL_get_error results which mean a non blocking call should be retried }
+  SSL_ERROR_WANT_READ = 2;
+  SSL_ERROR_WANT_WRITE = 3;
 
 function TSocket.DoRead(var Buffer; BufferSize: LongWord): Integer;
 var
@@ -520,9 +529,22 @@ begin
     Bytes := SSL_read(FSSLSocket, @Buffer, BufferSize)
   else
     Bytes := recv(FHandle, Buffer, BufferSize, 0);
-  if Bytes = -1 then
+  if Bytes < 0 then
   begin
-    ErrorCode := GetErrno;
+    { A non blocking socket with nothing to read is not an error, but any other
+      failure means the connection is broken }
+    if FSecure then
+    begin
+      FLastError := SSL_get_error(FSSLSocket, Bytes);
+      if (FLastError <> SSL_ERROR_WANT_READ) and (FLastError <> SSL_ERROR_WANT_WRITE) then
+        Close;
+    end
+    else
+    begin
+      FLastError := SocketLastError;
+      if (FLastError <> EWOULDBLOCK) and (FLastError <> EAGAIN) and (FLastError <> EINTR) then
+        Close;
+    end;
     Exit(SOCKET_ERROR);
   end;
   if Bytes = 0 then
@@ -538,7 +560,7 @@ begin
   TimerReset;
   repeat
     Result := DoRead(Buffer, BufferSize);
-    if (Result > -1) or FBlocking then
+    if (Result > -1) or FBlocking or (FState < ssClient) then
       Break;
     Sleep(1);
   until TimerExpired;
@@ -550,13 +572,47 @@ function TSocket.Read(out Text: string; BufferSize: LongWord = $10000): Integer;
 begin
   Text := '';
   if BufferSize < 1 then
-    Exit;
+    Exit(0);
   SetLength(Text, BufferSize);
   Result := Read(Pointer(Text)^, BufferSize);
   if Result < 1 then
     SetLength(Text, 0)
   else
     SetLength(Text, Result);
+end;
+
+function TSocket.ReadAll(var Buffer; BufferSize: LongWord): Boolean;
+var
+  B: PByte;
+  I: Integer;
+begin
+  B := @Buffer;
+  while BufferSize > 0 do
+  begin
+    I := Read(B^, BufferSize);
+    if I < 1 then
+      Exit(False);
+    BufferSize := BufferSize - LongWord(I);
+    Inc(B, I);
+  end;
+  Result := True;
+end;
+
+function TSocket.Wait(Timeout: LongWord): Boolean;
+var
+  Readable: TFDSet;
+  Time: TTimeVal;
+begin
+  if FState = ssClosed then
+    Exit(False);
+  { OpenSSL may already hold decrypted bytes which select cannot see }
+  if FSecure and (FSSLSocket <> nil) and (SSL_pending(FSSLSocket) > 0) then
+    Exit(True);
+  FD_ZERO(Readable);
+  FD_SET(FHandle, Readable);
+  Time.tv_sec := Timeout div 1000;
+  Time.tv_usec := (Timeout mod 1000) * 1000;
+  Result := select(LongInt(FHandle) + 1, @Readable, nil, nil, @Time) > 0;
 end;
 
 function TSocket.DoWrite(var Buffer; BufferSize: LongWord): Integer;
@@ -573,6 +629,20 @@ begin
     Bytes := send(FHandle, Buffer, BufferSize, MSG_NOSIGNAL);
   if Bytes < 1 then
   begin
+    { A full send buffer on a non blocking socket is retried by Write, but any
+      other failure means the connection is broken }
+    if FSecure then
+    begin
+      FLastError := SSL_get_error(FSSLSocket, Bytes);
+      if (FLastError = SSL_ERROR_WANT_READ) or (FLastError = SSL_ERROR_WANT_WRITE) then
+        Exit(SOCKET_ERROR);
+    end
+    else if Bytes < 0 then
+    begin
+      FLastError := SocketLastError;
+      if (FLastError = EWOULDBLOCK) or (FLastError = EAGAIN) or (FLastError = EINTR) then
+        Exit(SOCKET_ERROR);
+    end;
     Close;
     Exit(SOCKET_ERROR);
   end;
@@ -584,7 +654,7 @@ begin
   TimerReset;
   repeat
     Result := DoWrite(Buffer, BufferSize);
-    if (Result > -1) or FBlocking then
+    if (Result > -1) or FBlocking or (FState < ssClient) then
       Break;
     Sleep(1);
   until TimerExpired;
@@ -610,29 +680,24 @@ begin
     I := Write(B^, BufferSize);
     if I < 1 then
       Exit(False);
-    BufferSize := BufferSize - I;
+    BufferSize := BufferSize - LongWord(I);
     Inc(B, I);
   end;
   Result := True;
 end;
 
 function TSocket.WriteText(const Text: string; Task: IAsyncTask = nil): Boolean;
-const
-  MaxSize = 1024 * 16;
 var
   S: TStream;
-  I: LargeInt;
 begin
-  I := Length(Text);
-  if I > 0 then // MaxSize - 1 then
+  if Text = '' then
+    Exit(Connected);
+  S := TStringStream.Create(Text);
   try
-    S := TStringStream.Create(Text);
     Result := WriteStream(S, Task);
   finally
     S.Free;
-  end
-  else
-    Result := WriteAll(Pointer(Text)^, Length(Text));
+  end;
 end;
 
 function TSocket.WriteFile(const FileName: string; Task: IAsyncTask = nil): Boolean;

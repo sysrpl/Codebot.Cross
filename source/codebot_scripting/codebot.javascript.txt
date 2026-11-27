@@ -1,0 +1,93 @@
+# Codebot.JavaScript
+
+The Codebot.JavaScript unit runs JavaScript from Pascal, safely, using the C API of Codebot.Interop.QuickJS. It has an engine, TJavaScript, and a value, TJsValue, and nothing in it needs to be freed by hand but the engine.
+
+```pascal
+constructor TGame.Create;
+begin
+  inherited Create;
+  FEngine := TJavaScript.Create;
+  FEngine.Define('add', Add, 2);
+end;
+
+destructor TGame.Destroy;
+begin
+  FEngine.Free;
+  inherited Destroy;
+end;
+
+procedure TGame.Start;
+begin
+  WriteLn(FEngine.Evaluate('add(20, 22)').AsInteger);
+end;
+```
+
+## TJavaScript
+
+TJavaScript is one runtime and one context of quickjs-ng, with every built in object of JavaScript and a console.
+
+| Member | Description |
+| --- | --- |
+| Evaluate | Evaluate a script, returning the value of its last statement. |
+| EvaluateFile | Evaluate a script read from a file. |
+| Import | Import a module from a file, running it and the modules it imports, and return its namespace, which holds its exports. This is how a script compiled by tsc is loaded. |
+| RunJobs | Run the jobs waiting, such as the reactions of promises and the rest of async functions. A host calls it once a tick. |
+| Collect | Run the garbage collector. |
+| NewObject, NewArray, NewString, NewNumber, NewInteger, NewBoolean, NewNull | Make values. |
+| NewFunction | Make a function which calls a Pascal method. |
+| Define | Define a function of the global object, or of any object, which calls a Pascal method. |
+| Global | The global object. |
+| Root | The folder files are read from. Relative names are taken from it, and no file is read outside it. Empty reads from anywhere. |
+| MemoryLimit | The most memory the engine may allocate in bytes, or 0 for no limit. |
+| StackSize | The largest stack scripts may use in bytes, 1 MB at first. |
+| Timeout | The longest a call into the engine may run in milliseconds before it is stopped, or 0 for no limit. |
+| Values | The number of TJsValue records holding values of the engine. |
+| OnPrint | Receives what scripts print with console.log, console.info, console.warn, console.error, and console.debug, and unhandled promise rejections. When it is not set they are written to the console. |
+| Context, Runtime | The handles of the C API, for calling Codebot.Interop.QuickJS directly. |
+
+## TJsValue
+
+TJsValue is a JavaScript value of an engine, a managed record. It holds a reference to its value, which copies of the record share, released when the record goes out of scope or is given another value. A record which was never given a value is undefined and belongs to no engine.
+
+| Member | Description |
+| --- | --- |
+| Kind | The kind of the value, a TJsKind: undefined, null, boolean, number, big integer, string, symbol, object, array, or function. |
+| IsUndefined, IsNull, IsBoolean, IsNumber, IsString, IsObject, IsArray, IsFunction, IsError | Tests of the kind of value. |
+| AsBoolean, AsInteger, AsFloat, AsString | The value converted as JavaScript converts it. |
+| Properties | A property of an object by its name, the default property, so V['score'] reads and writes it. |
+| Items | An item of an array by its index. |
+| Length | The length property of an array or string. |
+| Has | Whether an object has a property. |
+| Call | Call the value as a function, with arguments converted from Pascal integers, floats, booleans, strings, and nil for null, or with values. |
+| CallMethod | Call a method of an object by its name, with the object as this. |
+| Engine | The engine of the value. |
+| Value | The JSValue of the C API, still owned by the record. |
+
+## Pascal methods called by scripts
+
+A TJsFunction is a method given this and its arguments as TJsArguments, which returns a value, or undefined by leaving its result as it is:
+
+```pascal
+function TGame.Add(const This: TJsValue; const Args: TJsArguments): TJsValue;
+begin
+  Result := FEngine.NewInteger(Args[0].AsInteger + Args[1].AsInteger);
+end;
+```
+
+An argument beyond those given is undefined. The arguments are valid only while the method runs, but a TJsValue taken from them may be kept.
+
+## Errors
+
+An error thrown by a script is raised in Pascal as EJavaScriptError, with ErrorName, such as TypeError, ErrorMessage, and Stack, the stack of the script with the file and line of each function. A Pascal exception raised in a method a script calls is caught and thrown into the script as an Error with its message, so no exception unwinds through C. A misuse of the engine, such as giving a value of one engine to another, is also raised as EJavaScriptError.
+
+## Safety
+
+Floating point exceptions are masked when the engine runs, as quickjs-ng relies on IEEE arithmetic such as 0 / 0 giving NaN, and left masked after.
+
+A call into the engine which runs longer than Timeout is stopped, and raised as an EJavaScriptError named TimeoutError, so an endless loop can not freeze the program.
+
+quickjs-ng is built without quickjs-libc, so scripts have no file, process, or system access of their own. They reach only what Pascal defines for them, and files are only read from under Root when it is set.
+
+An engine may be made on one thread and used on another, but only by one thread at a time. Every TJsValue must be released before its engine is freed. Destroy raises an EJavaScriptError and leaves the engine allocated if any are still held, rather than free memory they still refer to.
+
+Free Pascal releases the hidden temporary of a value used without a variable, such as Engine.Evaluate('1 + 2').AsInteger, when the routine using it ends, not when the statement does. So an engine is freed in another routine than the ones which use its values, as an object owning the engine frees it in its destructor.

@@ -23,7 +23,7 @@ end;"/>
         </CompilerMessages>
       </Other>
     </CompilerOptions>
-    <Files Count="34">
+    <Files Count="38">
       <Item1>
         <Filename Value="codebot.opengl.pas"/>
         <UnitName Value="Codebot.OpenGL"/>
@@ -161,6 +161,22 @@ end;"/>
         <Filename Value="codebot.render.assets.pas"/>
         <UnitName Value="Codebot.Render.Assets"/>
       </Item34>
+      <Item35>
+        <Filename Value="codebot.render.shadows.pas"/>
+        <UnitName Value="Codebot.Render.Shadows"/>
+      </Item35>
+      <Item36>
+        <Filename Value="codebot.geometry.primitives.pas"/>
+        <UnitName Value="Codebot.Geometry.Primitives"/>
+      </Item36>
+      <Item37>
+        <Filename Value="codebot.render.ambientocclusion.pas"/>
+        <UnitName Value="Codebot.Render.AmbientOcclusion"/>
+      </Item37>
+      <Item38>
+        <Filename Value="codebot.render.reflections.pas"/>
+        <UnitName Value="Codebot.Render.Reflections"/>
+      </Item38>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

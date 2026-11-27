@@ -746,7 +746,8 @@ begin
     Exit;
   Result := AssetOpen(Name);
   if Result = nil then
-    raise EContextAssetError.CreateFmt(SAssetNotFound, [Name]);
+
+raise EContextAssetError.CreateFmt(SAssetNotFound, [Name]);
 end;
 
 function TRenderContext.FindAssetFile(const FileName: string; out Path: string): Boolean;

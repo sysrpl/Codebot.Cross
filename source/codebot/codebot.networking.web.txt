@@ -1,8 +1,8 @@
 The Codebot.Networking.Web unit makes HTTP requests.
 
-- TUrl parses a URL into its parts, and converts to and from a string.
+- TUrl parses a URL into its parts, and converts to and from a string. It knows the default ports of the http, https, ws, wss, and ftp protocols.
 - WebGet and WebPost are the quickest way to make a request, writing the response to a stream or a string. CurlGet does the same using the curl program.
 - WebSendRequest sends a request and reads the reply, including chunked replies.
-- THttpClient is a reusable HTTP client, and THttpPost sends multipart post requests.
+- THttpClient is a reusable HTTP client. Get, Post, Put, and Delete cover the common methods, and Send makes a request using any method, and chunked replies are decoded. THttpPost sends multipart post requests.
 
-The unit also gives you routines that build GET and POST requests, parse response headers, encode and decode URLs and their arguments, and find the MIME type of a file.
+The unit also gives you HttpHost, which returns the Host header for a URL, and routines that build GET and POST requests, parse response headers, encode and decode URLs and their arguments, and find the MIME type of a file.

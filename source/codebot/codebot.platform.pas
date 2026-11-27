@@ -216,7 +216,9 @@ type
   is the SDL window. It can be called from the thread running the scene.
 
   Scale is the ratio of pixels to logical units, such as 2 on a high
-  resolution display. Close closes the window, which stops the scene. The
+  resolution display. Close closes the window, which stops the scene, and
+  Minimize puts it away to the taskbar or panel, where the scene keeps
+  running. The
   mouse cursor over the scene is Mouse.Cursor in Codebot.Hardware. }
 
   IWindow = interface
@@ -230,6 +232,8 @@ type
     {doc on}
     { Close the window stopping the scene }
     procedure Close;
+    { Minimize the window to the taskbar or panel }
+    procedure Minimize;
     { The window caption }
     property Title: string read GetTitle write SetTitle;
     { Fullscreen is true when the window covers the whole screen }

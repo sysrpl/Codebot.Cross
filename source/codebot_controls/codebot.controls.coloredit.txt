@@ -1,0 +1,5 @@
+The Codebot.Controls.ColorEdit unit gives you TColorEdit, an edit for a color with a swatch of the color at its left and the color as html text, which can be typed. Typed text is used when you press return or the edit loses the focus.
+
+Its button drops down a TPopupColorForm of twenty colors in four columns, laid out as in the old Codebot library, with an Other button that opens a TAdvancedColorDialog to pick any color and a swatch of the current color beside it.
+
+TColorEdit is in its own unit because it uses both Codebot.Controls.Colors, for its grid of colors, and Codebot.Forms.ColorDialog, which itself uses Codebot.Controls.Colors.

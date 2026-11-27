@@ -1,3 +1,5 @@
 The Codebot.OpenGL.SDL unit creates every OpenGL context using SDL2, both for the window of an SDL application and for the SDL window a TGraphicsBox places inside a form, so it works the same on every platform SDL supports. A window must be created with SDL_WINDOW_OPENGL after calling OpenGLSetAttributes, since SDL chooses the pixel format of a window when it is created.
 
 OpenGLInfo creates a hidden window and context to find out what the hardware supports. When glfallback is defined in render.inc and the selected version can't be created, it tries OpenGL 3.3 instead, and every context created after that uses 3.3.
+
+Each context created loads the OpenGL functions again with itself. Some video drivers, such as KMS/DRM with no window system, unload the OpenGL library when the hidden window of OpenGLInfo is destroyed and load it again for the next window, so the functions found with the hidden window would point into a library no longer loaded. Elsewhere the same functions are found again.

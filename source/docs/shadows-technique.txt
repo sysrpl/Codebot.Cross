@@ -1,0 +1,575 @@
+Shadows technique
+=================
+
+How to make shadows that look right with the Codebot library: clean edges
+with no jagged steps, no stripes where a surface shadows itself, no shadows
+cut off or lost, sharp close up and whole from far away, and, if wanted,
+soft edges that harden where a thing touches what its shadow falls on.
+
+shadows-tips.txt, beside this file, has tips for measuring the cost of
+shadows, telling faults apart by their look, and choosing settings which
+work together.
+
+Every distance below is in the units of the scene. Where a value is
+suggested, it is given as a part of the scene's sizes, so it can be chosen
+for a scene in millimeters as well as one in meters.
+
+
+1. What is needed from the library
+----------------------------------
+
+Codebot.Render.Shadows does all of this: TShadowLight owns the map, the
+light, the fit of section 4, the soft shadow sampler, and the uniforms,
+and ShadowLightLighting is the GLSL of sections 5 to 10. Use it, and read
+on for how it works and how to choose its options. Built by hand, these
+are the pieces:
+
+  - TShadowBuffer (codebot.render.buffers.pas): a square depth texture
+    attached to a frame buffer with no color. Create(Size), Texture,
+    StartRecording, StopRecording.
+  - TShaderProgram.CreateFromSource(Vertex, Fragment): GLSL written as
+    Pascal string constants. A #version line, and on OpenGL ES precision
+    highp float, are added, so the sources leave them out.
+  - Ctx.PushTexture(Texture, Slot) and Ctx.PopTexture to bind the map while
+    drawing; Ctx.GetUniform and Ctx.SetUniform for uniforms.
+  - TMatrix4x4.LookAt, Ortho, and Invert (Codebot.Geometry) for the light
+    and for finding what the camera sees.
+  - For soft shadows only: glGenSamplers, glSamplerParameteri,
+    glBindSampler, glDeleteSamplers (Codebot.OpenGL). Sampler objects need
+    OpenGL 3.3 or OpenGL ES 3.0.
+
+The shadow GLSL is given in full below and goes in the shaders of the
+program, in place of the library's ShadowLighting.
+
+
+2. The light
+------------
+
+One light far away, so its rays are parallel and its view orthographic.
+Orthographic depth is even from near to far, so a 24 bit map has the same
+precision everywhere.
+
+  - A direction toward the light, normalized. Use the same vector for the
+    lighting in the shaders. A light a little to one side (not straight
+    down) gives shadows a direction, which reads better.
+  - The view, made once: LookAt(Direction * LightDistance, Middle, Up),
+    with Middle the middle of the scene and Up any direction not along the
+    light.
+  - A fixed depth range, LightDistance / 20 to LightDistance * 2.
+    LightDistance must put the light well beyond everything that casts: a
+    few times the size of the scene.
+
+Keep the depth range fixed and fit only the sides of the view (section 4).
+The slope push, its limit (section 6), and the polygon offset are all
+measured in depth. With a range that changes every frame they change
+meaning every frame, and need extra uniforms to correct them.
+
+
+3. Recording the map
+--------------------
+
+  - TShadowBuffer.Create(2048). It holds 24 bit depth, filters linearly,
+    clamps at its edges, and compares, so shaders read it as a
+    sampler2DShadow: texture(map, vec3(uv, z)) is 1 where z is no farther
+    from the light than the depth stored. Filtering linearly, the hardware
+    compares the four texels around uv and blends the results, so each
+    lookup is already a smooth 2 by 2 step. With the view fitted, 2048 is
+    enough; a larger map is not needed.
+  - StartRecording clears the map and offsets each depth away from the
+    light by twice its slope across a pixel of the map plus four of the
+    smallest steps of depth (glPolygonOffset(2, 4)). That keeps the point
+    itself clean, and covers about one texel of slope. StopRecording puts
+    back the frame buffer and viewport.
+  - A shadow program whose vertex shader only places the vertex, the light
+    matrix times the model, and whose fragment shader writes anything, as
+    only depth is kept. Anything that changes its shape in a vertex shader
+    (bending, skinning, waving) must change it the same way here, or its
+    shadow will not match it.
+  - Culling off while recording if anything is thin or one sided (cards,
+    paper, sheets, leaves). With back faces culled they cast nothing.
+  - Record everything that casts. Leave out every large surface with
+    nothing below it to shade: floors, ground, table tops. A surface not in
+    the map cannot shadow itself, so the largest surfaces have no acne at
+    all.
+  - Record every frame, before the scene is drawn, with the same light
+    matrix the scene then reads with.
+
+
+4. Fitting the light's view
+---------------------------
+
+The map is only as sharp as the area it covers is small, so the sides of
+the light's view are fitted every frame. Each of these steps is needed; a
+fit that leaves one out loses shadows or makes them jagged.
+
+  1. Every caster, whole. The box around each thing that casts, from the
+     smallest and largest corners of its mesh, through its model matrix,
+     into the light's view. Keep the smallest and largest x and y, and the
+     greatest height of any corner above the lowest receiver.
+       - Take every caster, whether the camera sees it or not.
+       - Take the box from the mesh itself, measured when the mesh is made,
+         so anything drawn on it is inside.
+       - Take long thin things (rods, links, ropes) as their own boxes.
+         Never test the points at their ends on their own: a rod whose
+         ends are out of view can still cross the view, or throw its
+         shadow into it, and would be lost.
+       - Give anything that bends or moves in a shader room for it.
+       - Leave out what does not cast.
+
+  2. Cut to what the camera can see. A shadow falls on the same place in
+     the light's view as what casts it, so only the part of the light's
+     view where the camera sees something that could be shadowed needs the
+     map. That part is the camera's view between the lowest receiver (the
+     floor or table) and the highest caster. Its corners are:
+       - the eight corners of the camera's view that lie between those two
+         heights, and
+       - where each of the twelve edges of the camera's view crosses the
+         two heights.
+     The camera's corners are its clip space corners, (+-1, +-1, -1) and
+     (+-1, +-1, 1), taken through the inverse of its projection times view
+     and divided by w. If the far plane is very far, use corners at a
+     chosen shadow distance along the view instead. Take the corners into
+     the light's view, and cut the box of the casters to the box around
+     them. With nothing seen, keep the last view.
+
+     Without this cut, a camera close to the floor sees each texel cover
+     many pixels, and every edge is a staircase. Without step 1 done whole,
+     the cut loses shadows at the edges of the view.
+
+  3. Square, with room. The view is a square, so texels are square:
+       Half := Max(Max(MaxX - MinX, MaxY - MinY) / 2, LeastLightHalf);
+       Half := Half * ShadowSize / (ShadowSize - 2 * LightMargin);
+     LightMargin texels (20) on every side keep the filters from reading
+     past what was recorded. With texels longer one way than the other,
+     every offset in texels in the shaders would need a stretch, and soft
+     edges would be oval. LeastLightHalf keeps the map from covering less
+     than the smallest area worth looking at closely: about the size of the
+     smallest caster times a few.
+
+  4. Still. Round the size up in steps and the middle to whole texels:
+       Half := Ceil(Half / LightStep) * LightStep;
+       Texel := Half * 2 / ShadowSize;
+       CX := Round((MinX + MaxX) / 2 / Texel) * Texel;   (and CY)
+     A view that slides by part of a texel makes every edge crawl as
+     anything moves; moved by whole texels, still shadows stand still.
+     LightStep, about a thirtieth of the usual width of the view, keeps the
+     texel size from changing every frame.
+
+  5. Light := Ortho(CX - Half, CX + Half, CY + Half, CY - Half,
+       LightDistance / 20, LightDistance * 2) * LightView.
+
+A Pascal sketch of steps 1 and 2:
+
+  { Take a box from A to B in a mesh, placed by Model }
+  procedure Take(const Model: TMatrix4x4; const A, B: TVec3);
+  { for each of its 8 corners P:
+      Top := Max(Top, Height(Model * P));
+      P := LightView * Model * P;
+      grow MinX, MinY, MaxX, MaxY by P.X, P.Y }
+
+  { Height is how far a point is above the lowest receiver: the dot of
+    P - Origin with Up, the receiver's plane }
+
+  Inverse := ViewProjection;
+  if Inverse.Invert then
+  begin
+    { Corners[0..3] at clip z = -1 and Corners[4..7] at z = 1, each going
+      around the view, through Inverse, divided by w }
+    for each corner C with 0 <= Height(C) <= Top: See(C);
+    for each of the 12 edges A to B: See where Height crosses 0 and Top;
+    if nothing was seen: Exit, keeping the last view;
+    cut MinX, MinY, MaxX, MaxY to the box of what was seen
+  end;
+
+The matrices of Codebot.Geometry are stored by columns, M[column, row], so
+taking a clip point (X, Y, Z, 1) back through Inverse is:
+
+  Result.X := Inverse.M[0, 0] * X + Inverse.M[1, 0] * Y + Inverse.M[2, 0] * Z + Inverse.M[3, 0];
+  (Y, Z, and W the same with rows 1, 2, and 3)
+  Result := Result * (1 / W);
+
+
+5. The filter: 5 by 5 texels in nine lookups (shadowSmooth)
+-----------------------------------------------------------
+
+Nine lookups placed between texels so their 2 by 2 blends do not overlap,
+and weighted so together they make a 5 by 5 filter shaped like a bell
+curve over 6 by 6 texels. Smooth edges with no steps and no grain, for
+nine reads. p is the point in the map (x, y, and depth z from 0 to 1) and
+texel is 1 / the size of the map.
+
+  float shadowTap(sampler2DShadow map, highp vec2 base, vec2 off, highp vec2 texel, highp float z) {
+    return texture(map, vec3(base + off * texel, z));
+  }
+
+  const float shadowFilterReach = 2.5;
+  float shadowSmooth(sampler2DShadow map, highp vec3 p, highp vec2 texel) {
+    highp vec2 uv = p.xy / texel;
+    highp vec2 base = floor(uv + 0.5);
+    float s = uv.x + 0.5 - base.x;
+    float t = uv.y + 0.5 - base.y;
+    base = (base - 0.5) * texel;
+    float uw0 = 4.0 - 3.0 * s;
+    float uw1 = 7.0;
+    float uw2 = 1.0 + 3.0 * s;
+    float u0 = (3.0 - 2.0 * s) / uw0 - 2.0;
+    float u1 = (3.0 + s) / uw1;
+    float u2 = s / uw2 + 2.0;
+    float vw0 = 4.0 - 3.0 * t;
+    float vw1 = 7.0;
+    float vw2 = 1.0 + 3.0 * t;
+    float v0 = (3.0 - 2.0 * t) / vw0 - 2.0;
+    float v1 = (3.0 + t) / vw1;
+    float v2 = t / vw2 + 2.0;
+    float sum = uw0 * vw0 * shadowTap(map, base, vec2(u0, v0), texel, p.z) +
+      uw1 * vw0 * shadowTap(map, base, vec2(u1, v0), texel, p.z) +
+      uw2 * vw0 * shadowTap(map, base, vec2(u2, v0), texel, p.z) +
+      uw0 * vw1 * shadowTap(map, base, vec2(u0, v1), texel, p.z) +
+      uw1 * vw1 * shadowTap(map, base, vec2(u1, v1), texel, p.z) +
+      uw2 * vw1 * shadowTap(map, base, vec2(u2, v1), texel, p.z) +
+      uw0 * vw2 * shadowTap(map, base, vec2(u0, v2), texel, p.z) +
+      uw1 * vw2 * shadowTap(map, base, vec2(u1, v2), texel, p.z) +
+      uw2 * vw2 * shadowTap(map, base, vec2(u2, v2), texel, p.z);
+    return sum / 144.0;
+  }
+
+base is the corner of the texel nearest the point and s and t where the
+point is within it. Along each axis the three weights add to 12, and each
+offset is placed so the hardware's blend there gives the mix of two texels
+the curve wants; 12 times 12 is 144. As the point moves the weights slide,
+so the edge moves smoothly with it.
+
+Where fill rate is short (the Raspberry Pi), use the 3 by 3 filter of the
+same kind in four lookups, whose reach is 1.5:
+
+  const float shadowFilterReach = 1.5;
+  weights uw0 = 3.0 - 2.0 * s, uw1 = 1.0 + 2.0 * s,
+  offsets u0 = (2.0 - s) / uw0 - 1.0, u1 = s / uw1 + 1.0,
+  the same for t, and the four weighted lookups summed over 16.
+
+The weights were written from memory of a published version of this
+filter. They sum and center correctly and look right; check them against
+a published version before relying on them.
+
+
+6. The slope push: no stripes on tilted surfaces
+------------------------------------------------
+
+Every lookup of the filter compares against the depth of the point, but
+reaches shadowFilterReach texels away. On a surface tilted to the light the
+surface itself is nearer the light out there than the point, and the
+lookups count it as blocking the light: stripes of shadow across the
+surface a row of texels wide (acne). The polygon offset covers one texel,
+not 2.5.
+
+So find the slope of the surface's depth across the map, from how the
+point changes between neighboring pixels, and push the point toward the
+light by that slope over the reach of the filter:
+
+  highp vec3 p = c.xyz / c.w * 0.5 + 0.5;
+  highp vec3 dx = dFdx(p);
+  highp vec3 dy = dFdy(p);
+  highp float det = dx.x * dy.y - dx.y * dy.x;
+  highp vec2 slope = vec2(0.0);
+  if (abs(det) > 1e-14)
+    slope = clamp(vec2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det,
+      -1.0, 1.0);
+  ...
+  highp vec3 lifted = vec3(p.xy,
+    p.z - (abs(slope.x) + abs(slope.y)) * texel.x * shadowFilterReach);
+  return shadowSmooth(map, lifted, texel);
+
+  - slope is the change in depth for a step across the map, both from 0
+    to 1, found by inverting the 2 by 2 of how x and y of the map change
+    from one pixel to the next.
+  - Take dFdx and dFdy before any return or branch. They compare
+    neighboring pixels, and are undefined where those took different
+    paths.
+  - A surface square to the light has no slope and is not pushed, so its
+    shadows stay tight against what casts them. Only tilted surfaces are
+    pushed, and only as much as their tilt needs. That is what keeps both:
+    no stripes, and no shadows floating off their casters.
+  - The push is in texels of the map, so it follows the fitted texel size
+    by itself.
+
+Tuning it:
+
+  - shadowFilterReach must match the filter: 2.5 for 5 by 5, 1.5 for
+    3 by 3. Too small and stripes return on steep surfaces. Too large and
+    a tilted surface loses the shadow just where something stands on it.
+    Flat surfaces are never affected.
+  - The clamp limits the push where the slope runs away: surfaces nearly
+    edge on to the light, and the edges of things, where neighboring
+    pixels lie on different surfaces. A limit of 1 is a surface whose
+    tangent of tilt from the light is the depth range of the light over
+    the width of the view. With a depth range about ten or more times the
+    usual view width, that is 85 degrees or more, which is right. With
+    less, raise the limit to about ten times the width over the depth. If
+    flickers of light appear along the edges of things, lower it.
+  - Keep the polygon offset too. It keeps the middle of the filter clean;
+    the push keeps the rest.
+  - Surfaces facing away from the light are dark from their own lighting,
+    so the push there does no harm.
+
+
+7. shadowLit, points outside the map, and turning shadows off
+-------------------------------------------------------------
+
+The shaders call one function with the point in the light's clip space,
+light * model * vertex, passed from the vertex shader:
+
+  float shadowLit(sampler2DShadow map, highp vec4 c) {
+    (p and the slope, as in section 6)
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0)
+      return 1.0;
+    highp vec2 texel = 1.0 / vec2(textureSize(map, 0));
+    highp vec3 lifted = ...;
+    if (shadowSpread <= 0.0)
+      return shadowSmooth(map, lifted, texel);
+    (the soft shadows of section 10)
+  }
+
+  - Points outside the map are lit. Something drawn on its own (over
+    everything, in a dialog, a preview) is given a light matrix that sends
+    every point outside: the identity with M[0, 0] := 0 and M[3, 0] := 10,
+    so x is always 10. It falls in no shadow and reads nothing.
+  - The same matrix for the whole scene, with recording skipped, turns all
+    shadows off. Give the renderer a Shadows property and a key to switch
+    it, to measure what shadows cost.
+  - Bind the map to one slot for all of the scene's drawing and set the
+    sampler uniform to that slot once.
+
+
+8. Precision on OpenGL ES
+-------------------------
+
+  - sampler2DShadow has no default precision on OpenGL ES: put precision
+    highp sampler2DShadow at the top of the fragment shader.
+  - If a fragment shader declares medium precision, everything holding a
+    depth or a place in the map must be highp: the incoming point (in
+    highp vec4 shadowCoord), p, dx, dy, slope, texel, the point given to
+    the filter, and for soft shadows the raw depths and their sum. Medium
+    precision is far too coarse for depths and for a push of millionths.
+    On desktop OpenGL the qualifiers do nothing, so one source serves both.
+
+
+9. How a shadow darkens the scene
+---------------------------------
+
+Most of whether shadows look pasted on is how lit is used:
+
+  - Shadow takes away direct light only: diffuse and highlights are
+    multiplied by lit, ambient never is. Shadows are then never black.
+      color = base * (Ambient + Direct * diffuse * lit) + highlight * lit
+    with Ambient about 0.3 and Direct about 0.6 to 0.7.
+  - Printed or flat surfaces seen face on (a board, a page, a table top)
+    look best darkened by one fixed amount: base * (1 - 0.55 * (1 - lit)).
+  - Light from around (reflections, sky) and baked occlusion are not
+    shadowed.
+
+
+10. Soft shadows (optional)
+---------------------------
+
+A real lamp has a size, so shadows are sharp where a thing touches what
+they fall on and softer the higher it is. Without them, the filter alone
+gives clean shadows of one softness, which is often the better look. Make
+them a constant (SoftShadows) so they can be left out, and always leave
+them out where fill rate is short.
+
+What they add:
+
+  - The same map read as plain depths. A sampler object that does not
+    compare, bound with the map to a second slot, read as a highp
+    sampler2D. A sampler object overrides the texture's compare mode in
+    its slot only.
+        glGenSamplers(1, @DepthSampler);
+        glSamplerParameteri(DepthSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glSamplerParameteri(DepthSampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glSamplerParameteri(DepthSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(DepthSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(DepthSampler, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+      and while drawing:
+        Ctx.PushTexture(Map.Texture, 1);
+        Ctx.PushTexture(Map.Texture, 3);
+        glBindSampler(3, DepthSampler);
+        ... draw ...
+        glBindSampler(3, 0);
+        Ctx.PopTexture;
+        Ctx.PopTexture;
+  - shadowSpread: how many texels the edge widens for each unit of depth
+    (0 to 1) the blocker is above the point. It is the full depth range
+    times the tangent of the lamp's spread, over a texel in world units,
+    set each frame as the texel changes:
+      (LightDistance * 2 - LightDistance / 20) * Tan(DegToRad(LightSpread)) / Texel
+    LightSpread is the angle from the middle of the lamp to its edge: 4
+    degrees is a lamp near a table, 1 to 2 a ceiling light, 0.5 the sun. A
+    spread of 0 turns the soft shadows off.
+  - shadowReach: the widest soft edge in texels, which is also how far the
+    search looks. See section 11 before choosing it.
+
+The GLSL, after the push of section 6:
+
+  const vec2 shadowDisc[16] = vec2[](
+    vec2(-0.942016, -0.399062), vec2(0.945586, -0.768907),
+    vec2(-0.094184, -0.929389), vec2(0.344959, 0.293878),
+    vec2(-0.915886, 0.457714), vec2(-0.815442, -0.879125),
+    vec2(-0.382775, 0.276768), vec2(0.974844, 0.756484),
+    vec2(0.443233, -0.975116), vec2(0.537430, -0.473734),
+    vec2(-0.264969, -0.418930), vec2(0.791975, 0.190902),
+    vec2(-0.241888, 0.997065), vec2(-0.814100, 0.914376),
+    vec2(0.199841, 0.786414), vec2(0.143832, -0.141008));
+  const float shadowDiscWeight[16] = float[](
+    0.051019, 0.024890, 0.061384, 0.101127, 0.050918, 0.027721,
+    0.100069, 0.022672, 0.045024, 0.082789, 0.098724, 0.073830,
+    0.050662, 0.024086, 0.074145, 0.110942);
+  const vec2 shadowSearch[8] = vec2[](
+    vec2(0.000000, 0.000000), vec2(-0.319290, 0.292496),
+    vec2(0.048872, -0.556877), vec2(0.402445, 0.524917),
+    vec2(-0.738535, -0.130636), vec2(0.699604, -0.445032),
+    vec2(-0.234003, 0.870484), vec2(-0.446273, -0.859268));
+  const float shadowSearchWeight[8] = float[](
+    0.215517, 0.181034, 0.158046, 0.135057, 0.112069, 0.089081,
+    0.066092, 0.043103);
+
+  float shadowWide(sampler2DShadow map, highp vec3 p, highp vec2 slope, highp vec2 texel, float radius) {
+    float lit = 0.0;
+    for (int i = 0; i < 16; i++) {
+      highp vec2 off = shadowDisc[i] * radius * texel;
+      lit += shadowDiscWeight[i] *
+        texture(map, vec3(p.xy + off, p.z + dot(slope, off)));
+    }
+    return lit;
+  }
+
+  (in shadowLit, when shadowSpread is above 0)
+    highp float bias = (abs(slope.x) + abs(slope.y)) * texel.x + 0.00001;
+    float count = 0.0;
+    float weight = 0.0;
+    highp float sum = 0.0;
+    for (int i = 0; i < 8; i++) {
+      highp vec2 off = shadowSearch[i] * shadowReach * texel;
+      highp float d = texture(shadowDepths, p.xy + off).r;
+      if (d < p.z + dot(slope, off) - bias) {
+        sum += d * shadowSearchWeight[i];
+        weight += shadowSearchWeight[i];
+        count += 1.0;
+      }
+    }
+    if (count == 0.0)
+      return 1.0;
+    if (count == 8.0)
+      return shadowSmooth(map, lifted, texel);
+    float radius = clamp((p.z - sum / weight) * shadowSpread, 0.0, shadowReach);
+    if (radius <= 2.0)
+      return shadowSmooth(map, lifted, texel);
+    float wide = shadowWide(map, p, slope, texel, radius);
+    if (radius >= 4.0)
+      return wide;
+    return mix(shadowSmooth(map, lifted, texel), wide, (radius - 2.0) / 2.0);
+
+How it works:
+
+  - Eight raw depths are searched: the point, then a spiral by the golden
+    angle out to the reach. Each is weighed against the surface's own
+    plane there (p.z + dot(slope, off)), less a texel's worth of slope, so
+    a tilted surface does not find itself.
+  - None nearer the light: lit, after eight reads. All nearer: deep in
+    shadow, shadowSmooth. Otherwise the radius is the weighted average
+    height of the blockers above the point times the spread: up to 2
+    texels shadowSmooth, from 4 the sixteen point disc, between them a
+    blend.
+  - The points are weighted, not added to. Each disc and search point is
+    weighted by 1 - 0.8 r * r, r its distance from the middle over the
+    farthest point's, and each set is divided by its sum. With equal
+    weights every lookup leaving a shadow makes the same step and the edge
+    shows as up to sixteen bands; weighted, the rim lookups, which leave
+    first, make small steps and the edge eases in. The search weights do
+    the same for the softness, which then does not jump as a search point
+    crosses the edge of a caster. Change 0.8 to change how much the middle
+    counts, and work the weights out again.
+
+
+11. Choosing the reach of soft shadows
+--------------------------------------
+
+The soft edge is limited to shadowReach texels, and the limit decides both
+how soft shadows can get and whether they show bands:
+
+  - Each of the sixteen disc lookups sees a nearly hard edge, a texel or
+    two wide. With a large radius they lie several texels apart, and a
+    wide edge shows as separate shifted copies of the shadow (stacked
+    outlines), most of all under thin casters. Weights make the outer
+    copies fainter but cannot close the gaps. The copies blend into each
+    other only up to about six texels.
+  - The limit is in texels, and texels change size as the view is fitted.
+    Close to the floor, with fine texels, a small limit leaves only a
+    sliver of softness and shadows look hard; far away the same limit is
+    much softer.
+
+So no single limit is both soft and free of bands at every zoom. Make the
+reach a property of the renderer, kept from 2 to 32 and starting near 6,
+and give it a slider, so the look can be chosen by eye in the scene.
+
+What would make soft shadows right at every zoom: measure the softness in
+world units, and have the search and the disc read a smaller copy of the
+map, such as a quarter size made each frame with each texel the average of
+the depths it covers. Sixteen lookups over its coarser texels blend, while
+shadowSmooth keeps reading the full map for crisp contact edges. Turning
+the disc by a random angle for each pixel also removes the bands, but
+leaves a grain which looks wrong on round lit surfaces.
+
+
+12. What it costs
+-----------------
+
+  - Recording: one depth pass at 2048 square a frame.
+  - Reading, soft shadows off: nine lookups (four with the 3 by 3 filter)
+    for every pixel of everything that receives shadows, and a little
+    arithmetic for the slope.
+  - Reading, soft shadows on: eight raw reads for every lit pixel just to
+    learn that nothing blocks it, nine more in deep shadow, and up to 33
+    on a soft edge. A large thing near the camera, covering much of the
+    window, makes every one of its pixels, and the pixels behind it, pay
+    the search, which can cost several frames a second. Two ways to cut
+    it: a small map of the nearest depths, read once first so lit pixels
+    skip the search, and drawing large near things first so the pixels
+    behind them are never shaded.
+  - The Shadows switch of section 7 turns everything off to measure it.
+
+
+13. Mistakes to avoid
+---------------------
+
+  1. Testing casters one by one against the camera drops thin things. A
+     rod whose ends are out of view, but which crosses the view or throws
+     its shadow into it, is lost, and its shadow is cut off at some camera
+     positions. Take every caster whole.
+  2. Fitting to every caster whatever the camera sees never loses a
+     shadow, but spreads the map over the whole scene, and close to the
+     floor every edge is a staircase. Cut the casters to what the camera
+     can see. Do both 1 and 2, never one alone.
+  3. A soft edge limited in texels shrinks to nothing when texels become
+     fine, and a wide one shows stacked copies. Choose the reach knowing
+     the texel size, and let it be tuned by eye.
+  4. A depth range fitted each frame changes what the slope limit means,
+     and texels fitted on each side separately are not square, which needs
+     a stretch on every offset. Keep the depth fixed and the view square.
+  5. Medium precision is too coarse for depths on OpenGL ES.
+  6. Values carry their units. LightDistance, LeastLightHalf, LightStep,
+     and any shadow distance must be chosen in the scene's units and
+     against its sizes.
+  7. Copying shadows from one scene to another without looking at the
+     new scene's camera. What works for a small scene seen from a little
+     way off may fail when the camera can fly in close.
+
+Before calling shadows done, look at:
+
+  - the camera as close to the floor as it can go, and as far away;
+  - a thin caster partly in view, with the camera moving across it;
+  - a surface steeply tilted to the light: no stripes;
+  - something standing on the floor: its shadow touches its base;
+  - something moving with the camera still, and the camera moving with
+    everything still: no crawling edges;
+  - the frame rate with shadows on and off, with the largest thing near
+    the camera.

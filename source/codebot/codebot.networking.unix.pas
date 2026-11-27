@@ -105,8 +105,11 @@ function TUnixClientSocket.Read(var Buffer; BufferSize: LongWord): Integer;
 begin
   if FHandle = INVALID_SOCKET then
     Exit(SOCKET_ERROR);
+  if BufferSize < 1 then
+    Exit(0);
   Result := recv(FHandle, Buffer, BufferSize, 0);
-  if Result = SOCKET_ERROR then
+  { Zero bytes means the peer closed the connection }
+  if Result < 1 then
     Disconnect;
 end;
 

@@ -27,8 +27,13 @@ uses
   Codebot.Controls.Buttons,
   Codebot.Controls.Containers,
   Codebot.Controls.Colors,
+  Codebot.Controls.ColorEdit,
   Codebot.Controls.Scrolling,
   Codebot.Controls.Sliders,
+  Codebot.Controls.Calendar,
+  Codebot.Controls.Inspector,
+  Codebot.Controls.Inspector.Properties,
+  Codebot.Controls.Panes,
   Codebot.Forms.ColorDialog,
   Codebot.Text.Store,
   Codebot.Process;
@@ -48,7 +53,16 @@ begin
     TIndeterminateProgress, TStepBubbles,
     THuePicker, TSaturationPicker, TAlphaPicker, TAnglePicker, TBanner, TContentGrid,
     TSizingPanel, TCaptionBox, THeaderBar, TDrawList, TDrawTextList, TDetailsList, TAnimationTimer,
-    TTextStorage, TSlideEdit, TColorSlideEdit, TAdvancedColorDialog, TExternalCommand]);
+    TTextStorage, TSlideEdit, TColorSlideEdit,
+    TAdvancedColorDialog, TExternalCommand]);
+  { Components ported from the old library, kept on their own tab while they
+    are being checked }
+  RegisterComponents('Codebot New', [TListEdit, TCheckListEdit, TColorEdit,
+    TDatePicker, TDatePopupEdit, TInspector, TPropertyInspector, TPaneControl,
+    TFolderView]);
+  { Panes are added from the context menu of a pane control, so they have no
+    icon on the palette }
+  RegisterNoIcon([TPaneSheet]);
   { Property editors }
   {$ifndef lclgtk2}
   RegisterPropertyEditor(TypeInfo(Integer), TThinButton, 'ImageIndex',
@@ -60,6 +74,10 @@ begin
     TSurfaceBitmapPropertyEditor);
   RegisterPropertyEditor(TypeInfo(TTextItems), TTextStorage, 'Items',
     TTextItemsPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TInspectorEditors), TCustomInspector, 'Editors',
+    TInspectorEditorsPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TFolderBars), TCustomFolderView, 'Folders',
+    TFolderBarsPropertyEditor);
   { Registered after the LCL color editor, so it is used for every TColor }
   RegisterPropertyEditor(TypeInfo(Graphics.TColor), nil, '',
     TAdvancedColorPropertyEditor);
@@ -68,6 +86,14 @@ begin
   RegisterComponentEditor(TDrawImage, TRenderImageEditor);
   RegisterComponentEditor(TImageStrip, TImageStripEditor);
   RegisterComponentEditor(TTextStorage, TTextStorageComponentEditor);
+  RegisterComponentEditor(TInspector, TInspectorComponentEditor);
+  RegisterComponentEditor(TCustomPaneControl, TPaneControlEditor);
+  RegisterComponentEditor(TPaneSheet, TPaneControlEditor);
+  RegisterComponentEditor(TCustomFolderView, TFolderViewEditor);
+  { Move the selection off a pane when it is hidden in the form designer }
+  PaneDesignChange := PaneDesignChanged;
+  { Component requirements }
+  RegisterComponentRequirements(TInspector, TInspectorRequirements);
   { Custom forms }
   RegisterForm(TSurfaceForm, 'Render Form', 'A form with surface and theme support',
     'Codebot.Controls');

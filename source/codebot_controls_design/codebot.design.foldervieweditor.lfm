@@ -1,0 +1,229 @@
+object FolderViewEditorForm: TFolderViewEditorForm
+  Left = 400
+  Height = 480
+  Top = 160
+  Width = 640
+  ClientHeight = 480
+  ClientWidth = 640
+  Constraints.MinHeight = 420
+  Constraints.MinWidth = 640
+  KeyPreview = True
+  OnCreate = FormCreate
+  OnKeyDown = FormKeyDown
+  Position = poDesktopCenter
+  Options = [boReanchor, boBannerShadow, boFooterShadow, boFooterGrip]
+  Banner.Color = clWhite
+  Banner.ColorBalance = 0.5
+  Banner.Height = 80
+  Banner.ImageBalance = 0.5
+  Title.ParentFont = False
+  Title.Font.Color = clBlack
+  Title.Font.Height = 20
+  Title.Font.Style = [fsBold]
+  Title.Text = 'Folder View Designer'
+  Title.X = 0
+  Title.Y = 0
+  TitleSub.ParentFont = True
+  TitleSub.Font.Color = clBlack
+  TitleSub.Text = 'Each folder has a caption and holds items, which have captions too'
+  TitleSub.X = 0
+  TitleSub.Y = 0
+  object FolderTree: TTreeView
+    Left = 8
+    Height = 300
+    Top = 88
+    Width = 200
+    Anchors = [akTop, akLeft, akBottom]
+    HideSelection = False
+    ReadOnly = True
+    TabOrder = 0
+    OnSelectionChanged = FolderTreeSelectionChanged
+  end
+  object NewFolderButton: TButton
+    Left = 8
+    Height = 25
+    Top = 404
+    Width = 98
+    Anchors = [akLeft, akBottom]
+    Caption = 'New &Folder'
+    TabOrder = 1
+    OnClick = NewFolderButtonClick
+  end
+  object NewItemButton: TButton
+    Left = 110
+    Height = 25
+    Top = 404
+    Width = 98
+    Anchors = [akLeft, akBottom]
+    Caption = 'New &Item'
+    TabOrder = 2
+    OnClick = NewItemButtonClick
+  end
+  object RemoveButton: TButton
+    Left = 8
+    Height = 25
+    Top = 436
+    Width = 64
+    Anchors = [akLeft, akBottom]
+    Caption = '&Remove'
+    TabOrder = 3
+    OnClick = RemoveButtonClick
+  end
+  object UpButton: TButton
+    Left = 76
+    Height = 25
+    Top = 436
+    Width = 64
+    Anchors = [akLeft, akBottom]
+    Caption = '&Up'
+    TabOrder = 4
+    OnClick = UpButtonClick
+  end
+  object DownButton: TButton
+    Left = 144
+    Height = 25
+    Top = 436
+    Width = 64
+    Anchors = [akLeft, akBottom]
+    Caption = '&Down'
+    TabOrder = 5
+    OnClick = DownButtonClick
+  end
+  object CaptionLabel: TLabel
+    Left = 220
+    Height = 17
+    Top = 92
+    Width = 88
+    Caption = '&Caption'
+    FocusControl = CaptionEdit
+  end
+  object CaptionEdit: TEdit
+    Left = 312
+    Height = 25
+    Top = 88
+    Width = 140
+    TabOrder = 6
+    OnChange = CaptionEditChange
+  end
+  object GlyphLabel: TLabel
+    Left = 220
+    Height = 17
+    Top = 126
+    Width = 88
+    Caption = '&Glyph'
+    FocusControl = GlyphEdit
+  end
+  object GlyphEdit: TEdit
+    Left = 312
+    Height = 25
+    Top = 122
+    Width = 96
+    TabOrder = 7
+    OnChange = GlyphEditChange
+  end
+  object GlyphBox: TPaintBox
+    Left = 416
+    Height = 36
+    Top = 116
+    Width = 36
+    OnPaint = GlyphBoxPaint
+  end
+  object GlyphHint: TLabel
+    Left = 312
+    Height = 34
+    Top = 154
+    Width = 140
+    AutoSize = False
+    Caption = 'A Material Design Icons code, such as F0140'
+    Font.Color = clGrayText
+    ParentFont = False
+    WordWrap = True
+  end
+  object ImageIndexLabel: TLabel
+    Left = 220
+    Height = 17
+    Top = 196
+    Width = 88
+    Caption = 'I&mage Index'
+    FocusControl = ImageIndexEdit
+  end
+  object ImageIndexEdit: TSpinEdit
+    Left = 312
+    Height = 25
+    Top = 192
+    Width = 140
+    MaxValue = 9999
+    MinValue = -1
+    TabOrder = 8
+    Value = -1
+    OnChange = ImageIndexEditChange
+  end
+  object SelectedIndexLabel: TLabel
+    Left = 220
+    Height = 17
+    Top = 230
+    Width = 88
+    Caption = '&Selected Index'
+    FocusControl = SelectedIndexEdit
+  end
+  object SelectedIndexEdit: TSpinEdit
+    Left = 312
+    Height = 25
+    Top = 226
+    Width = 140
+    MaxValue = 9999
+    MinValue = -1
+    TabOrder = 9
+    Value = -1
+    OnChange = SelectedIndexEditChange
+  end
+  object VisibleBox: TCheckBox
+    Left = 312
+    Height = 21
+    Top = 262
+    Width = 140
+    Caption = '&Visible'
+    TabOrder = 10
+    OnChange = VisibleBoxChange
+  end
+  object EnabledBox: TCheckBox
+    Left = 312
+    Height = 21
+    Top = 288
+    Width = 140
+    Caption = '&Enabled'
+    TabOrder = 11
+    OnChange = EnabledBoxChange
+  end
+  object PreviewLabel: TLabel
+    Left = 464
+    Height = 17
+    Top = 92
+    Width = 168
+    Anchors = [akTop, akRight]
+    AutoSize = False
+    Caption = 'Preview'
+  end
+  object OKButton: TButton
+    Left = 476
+    Height = 25
+    Top = 436
+    Width = 75
+    Anchors = [akRight, akBottom]
+    Caption = '&OK'
+    Default = True
+    ModalResult = 1
+    TabOrder = 12
+  end
+  object CancelButton: TButton
+    Left = 557
+    Height = 25
+    Top = 436
+    Width = 75
+    Anchors = [akRight, akBottom]
+    Caption = 'C&ancel'
+    Cancel = True
+    ModalResult = 2
+    TabOrder = 13
+  end
+end

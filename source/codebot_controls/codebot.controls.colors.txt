@@ -7,5 +7,6 @@ The Codebot.Controls.Colors unit gives you controls that let the user pick a col
 | TAlphaPicker | Picks the transparency of a color, drawn over a checkerboard that fades from transparent to opaque. |
 | TAnglePicker | A round dial with a hand the user drags to pick an angle in degrees, where 0 points up and angles increase clockwise. |
 | TColorSlideEdit | A slide edit for one part of a color, from 0 to 255, with a color bar along its bottom the user can drag. |
+| TColorSwatchGrid | A grid of colors the user can click to select one, with transparent colors drawn over a checkerboard. |
 
 If you use several of these together, such as in a color dialog, use the Update methods of TColorSlideEdit to keep them in sync without invoking OnValueChange.

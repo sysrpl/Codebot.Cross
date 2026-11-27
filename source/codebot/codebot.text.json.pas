@@ -87,8 +87,8 @@ type
     procedure ParseObject(Node: TJsonNode; var C: PChar);
     procedure ParseArray(Node: TJsonNode; var C: PChar);
     procedure Error(const Msg: string = '');
-    function Format(const Indent: string): string;
-    function FormatCompact: string;
+    function Format(const Indent: string; Named: Boolean = False): string;
+    function FormatCompact(Named: Boolean = False): string;
     function Add(Kind: TJsonNodeKind; const Name, Value: string): TJsonNode; overload;
     function GetRoot: TJsonNode;
     procedure SetKind(Value: TJsonNodeKind);
@@ -203,6 +203,16 @@ function JsonStringEncode(const S: string): string;
 function JsonStringDecode(const S: string): string;
 { JsonToXml converts a json string to xml }
 function JsonToXml(const S: string): string;
+{ JsonFindString searches a node using a path string and returns its text
+  without changing the node. Strings are decoded, null and missing nodes return
+  Default, and other kinds return their json. }
+function JsonFindString(Node: TJsonNode; const Path: string; const Default: string = ''): string;
+{ JsonFindNumber searches a node using a path string and returns its number,
+  or Default if the node is missing or is not a number }
+function JsonFindNumber(Node: TJsonNode; const Path: string; const Default: Double = 0): Double;
+{ JsonFindBoolean searches a node using a path string and returns its value,
+  or Default if the node is missing or is not true or false }
+function JsonFindBoolean(Node: TJsonNode; const Path: string; Default: Boolean = False): Boolean;
 
 implementation
 
@@ -1156,7 +1166,10 @@ begin
   Result := N;
 end;
 
-function TJsonNode.Format(const Indent: string): string;
+{ Only a parent writes the names of its children, so that formatting a child
+  node by itself results in valid json }
+
+function TJsonNode.Format(const Indent: string; Named: Boolean = False): string;
 
   function EnumNodes: string;
   var
@@ -1170,7 +1183,7 @@ function TJsonNode.Format(const Indent: string): string;
     S := Indent + #9;
     for I := 0 to J do
     begin
-      Result := Result + TJsonNode(FList[I]).Format(S);
+      Result := Result + TJsonNode(FList[I]).Format(S, True);
       if I < J then
         Result := Result + ','#10
       else
@@ -1182,7 +1195,7 @@ var
   Prefix: string;
 begin
   Result := '';
-  if (FParent <> nil) and (FParent.FKind = nkObject) then
+  if Named and (FParent <> nil) and (FParent.FKind = nkObject) then
     Prefix := JsonStringEncode(FName) + ': '
   else
     Prefix := '';
@@ -1194,7 +1207,7 @@ begin
   end;
 end;
 
-function TJsonNode.FormatCompact: string;
+function TJsonNode.FormatCompact(Named: Boolean = False): string;
 
   function EnumNodes: string;
   var
@@ -1206,7 +1219,7 @@ function TJsonNode.FormatCompact: string;
     J := FList.Count - 1;
     for I := 0 to J do
     begin
-      Result := Result + TJsonNode(FList[I]).FormatCompact;
+      Result := Result + TJsonNode(FList[I]).FormatCompact(True);
       if I < J then
         Result := Result + ',';
     end;
@@ -1216,7 +1229,7 @@ var
   Prefix: string;
 begin
   Result := '';
-  if (FParent <> nil) and (FParent.FKind = nkObject) then
+  if Named and (FParent <> nil) and (FParent.FKind = nkObject) then
     Prefix := JsonStringEncode(FName) + ':'
   else
     Prefix := '';
@@ -1587,9 +1600,51 @@ begin
   end;
 end;
 
+function JsonFindString(Node: TJsonNode; const Path: string; const Default: string = ''): string;
+var
+  N: TJsonNode;
+begin
+  Result := Default;
+  if Node = nil then
+    Exit;
+  N := Node.Find(Path);
+  if N = nil then
+    Exit;
+  case N.Kind of
+    nkString: Result := JsonStringDecode(N.Value);
+    nkNull: ;
+  else
+    Result := N.AsJson;
+  end;
+end;
+
+function JsonFindNumber(Node: TJsonNode; const Path: string; const Default: Double = 0): Double;
+var
+  N: TJsonNode;
+begin
+  Result := Default;
+  if Node = nil then
+    Exit;
+  N := Node.Find(Path);
+  if (N <> nil) and (N.Kind = nkNumber) then
+    Result := StrToFloatDef(N.Value, Default, JsonFormat);
+end;
+
+function JsonFindBoolean(Node: TJsonNode; const Path: string; Default: Boolean = False): Boolean;
+var
+  N: TJsonNode;
+begin
+  Result := Default;
+  if Node = nil then
+    Exit;
+  N := Node.Find(Path);
+  if (N <> nil) and (N.Kind = nkBool) then
+    Result := N.Value = 'true';
+end;
+
 initialization
   JsonFormat := DefaultFormatSettings;
   JsonFormat.DecimalSeparator := '.';
   JsonFormat.ThousandSeparator := #0;
-end.
 
+end.

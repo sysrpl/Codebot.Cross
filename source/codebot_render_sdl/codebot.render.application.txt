@@ -7,7 +7,7 @@ begin
 end.
 ```
 
-TApplication is the scene host of the window, and you reach it through the Application function rather than creating one yourself. Everything runs on the thread that calls Run. That thread creates the window, the OpenGL context, the render context, and the canvas, and then on each frame it creates or switches your scene when SceneClass changes, delivers window events to it as keyboard, text, mouse, and wheel input, updates it, and swaps the buffers. Methods queued with TThread.Queue run between frames.
+TApplication is the scene host of the window, and you reach it through the Application function rather than creating one yourself. Everything runs on the thread that calls Run. That thread creates the window, the OpenGL context, the render context, and the canvas, and then on each frame it creates or switches your scene when SceneClass changes, delivers window events to it as keyboard, text, mouse, and wheel input, updates it, and swaps the buffers. A scene which needs fewer frames than the display shows overrides FrameDue to return false until its next frame is due; TApplication then draws nothing and swaps nothing on that pass, handles the next event as soon as it comes, waiting at most a millisecond, and asks again, so input and other work in FrameDue keep their pace while the drawing slows. Methods queued with TThread.Queue run between frames.
 
 If your scene has a step interval, a step thread calls its Step method, and if Step raises an exception the application stops and Run raises it again. Unless your scene handles these keys itself, F1 toggles full screen and F2 toggles vertical sync.
 

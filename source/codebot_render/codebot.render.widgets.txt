@@ -3,7 +3,7 @@ The Codebot.Render.Widgets unit gives you a user interface drawn on a canvas ins
 | Widgets | Description |
 | --- | --- |
 | TLabel, TEdit, TMemo | Text you show, and text the user types. |
-| TPushButton, TGlyphButton, TCheckBox | Buttons and check boxes. |
+| TPushButton, TGlyphButton, TCheckBox | Buttons and check boxes. A glyph button can draw its glyph in a color of its own with Colored and GlyphColor. |
 | TSlider, TSpinBox | Pick a number. |
 | TListBox, TScrollGrid | Lists and grids that scroll. |
 | TGlyphImage, TPaintBox, TSpacer | Images, your own drawing, and empty space. |
@@ -11,5 +11,11 @@ The Codebot.Render.Widgets unit gives you a user interface drawn on a canvas ins
 | TScrollBox | Holds other widgets in an area that scrolls. |
 | TWindow | A container with a title bar, which stacks the widgets you add and sizes itself to fit them. The user can drag, close, and resize it, and you can show it as a modal window. |
 | TCustomWidget | The base class of widgets that draw themselves. |
+
+A widget with a Hint shows it as a tooltip when the mouse rests on it. A disabled widget shows no hint unless its HintWhenDisabled is true, which is useful to tell why a button can not be pressed; it is still never pressed or clicked while disabled.
+
+Each widget is measured by the theme when it is made, when its text changes, and when the theme changes. When something else the sizes come from changes, such as the TextScale of the canvas, call Remeasure on a widget to measure it and all of its descendants again, keeping any width or height you set, then pack them again.
+
+Every widget has a CustomFont, which is nil by default. ComputedFont returns the font of a widget: its CustomFont, or that of the nearest parent which has one, or else the DefaultFont of its theme. A descendant can override ComputedFont to choose its font another way. The themes do not draw or measure with ComputedFont yet, so CustomFont does not change how a widget looks.
 
 TTheme is the base class of the themes that draw the widgets and give the sizes of their parts. The themes themselves are in Codebot.Render.Widgets.Themes.

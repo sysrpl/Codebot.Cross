@@ -1,0 +1,159 @@
+object InspectorEditorsForm: TInspectorEditorsForm
+  Left = 400
+  Height = 420
+  Top = 160
+  Width = 600
+  ClientHeight = 420
+  ClientWidth = 600
+  Constraints.MinHeight = 360
+  Constraints.MinWidth = 520
+  KeyPreview = True
+  OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
+  Position = poDesktopCenter
+  Options = [boReanchor, boBannerShadow, boFooterShadow, boFooterGrip]
+  Banner.Color = clWhite
+  Banner.ColorBalance = 0.5
+  Banner.Height = 80
+  Banner.ImageBalance = 0.5
+  Title.ParentFont = False
+  Title.Font.Color = clBlack
+  Title.Font.Height = 20
+  Title.Font.Style = [fsBold]
+  Title.Text = 'Inspector Editors'
+  Title.X = 0
+  Title.Y = 0
+  TitleSub.ParentFont = True
+  TitleSub.Font.Color = clBlack
+  TitleSub.Text = 'Each row of the inspector has a kind, a name, and a value'
+  TitleSub.X = 0
+  TitleSub.Y = 0
+  object RowList: TListBox
+    Left = 8
+    Height = 283
+    Top = 88
+    Width = 220
+    Anchors = [akTop, akLeft, akBottom]
+    ItemHeight = 0
+    TabOrder = 0
+    OnSelectionChange = RowListSelectionChange
+  end
+  object AddButton: TButton
+    Left = 8
+    Height = 25
+    Top = 388
+    Width = 52
+    Anchors = [akLeft, akBottom]
+    Caption = '&Add'
+    TabOrder = 1
+    OnClick = AddButtonClick
+  end
+  object RemoveButton: TButton
+    Left = 64
+    Height = 25
+    Top = 388
+    Width = 52
+    Anchors = [akLeft, akBottom]
+    Caption = '&Remove'
+    TabOrder = 2
+    OnClick = RemoveButtonClick
+  end
+  object UpButton: TButton
+    Left = 120
+    Height = 25
+    Top = 388
+    Width = 52
+    Anchors = [akLeft, akBottom]
+    Caption = '&Up'
+    TabOrder = 3
+    OnClick = UpButtonClick
+  end
+  object DownButton: TButton
+    Left = 176
+    Height = 25
+    Top = 388
+    Width = 52
+    Anchors = [akLeft, akBottom]
+    Caption = '&Down'
+    TabOrder = 4
+    OnClick = DownButtonClick
+  end
+  object KindLabel: TLabel
+    Left = 240
+    Height = 17
+    Top = 92
+    Width = 40
+    Caption = '&Kind'
+    FocusControl = KindCombo
+  end
+  object KindCombo: TComboBox
+    Left = 296
+    Height = 25
+    Top = 88
+    Width = 296
+    Anchors = [akTop, akLeft, akRight]
+    ItemHeight = 0
+    Style = csDropDownList
+    TabOrder = 5
+    OnSelect = KindComboSelect
+  end
+  object NameLabel: TLabel
+    Left = 240
+    Height = 17
+    Top = 126
+    Width = 40
+    Caption = '&Name'
+    FocusControl = NameEdit
+  end
+  object NameEdit: TEdit
+    Left = 296
+    Height = 25
+    Top = 122
+    Width = 296
+    Anchors = [akTop, akLeft, akRight]
+    TabOrder = 6
+    OnChange = NameEditChange
+  end
+  object ValueLabel: TLabel
+    Left = 240
+    Height = 17
+    Top = 160
+    Width = 40
+    Caption = '&Value'
+    FocusControl = ValueEdit
+  end
+  object ValueEdit: TEdit
+    Left = 296
+    Height = 25
+    Top = 156
+    Width = 296
+    Anchors = [akTop, akLeft, akRight]
+    TabOrder = 7
+    OnExit = ValueEditExit
+    OnKeyDown = ValueEditKeyDown
+  end
+  object OKButton: TButton
+    Left = 436
+    Height = 25
+    Top = 388
+    Width = 75
+    Anchors = [akRight, akBottom]
+    Caption = '&OK'
+    Default = True
+    ModalResult = 1
+    TabOrder = 8
+  end
+  object CancelButton: TButton
+    Left = 517
+    Height = 25
+    Top = 388
+    Width = 75
+    Anchors = [akRight, akBottom]
+    Caption = '&Cancel'
+    Cancel = True
+    ModalResult = 2
+    TabOrder = 9
+  end
+end

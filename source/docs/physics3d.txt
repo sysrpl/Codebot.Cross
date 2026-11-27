@@ -1,0 +1,611 @@
+3D physics with Jolt
+====================
+
+How to use Jolt Physics from Pascal through Jolted: the C library, the
+Pascal units, how their records own Jolt objects, how spaces, shapes,
+bodies, and joints are made and used, the queries and callbacks, and how
+the simulation is tuned. Drawing is described in render3d.txt, and the plan
+and its rules in plan.txt.
+
+
+The layers
+----------
+
+  C/JoltPhysics             Jolt 5.6.0, cloned from its release
+  C/jolted.h, jolted.cpp    A flat C API over Jolt, with C++ objects passed as
+                            opaque handles, such as JPH_PhysicsSystem,
+                            JPH_Body, JPH_Shape, and JPH_Constraint
+  libjolted.a               Jolt and the C API built together in single
+                            precision by C/build.sh into lib/<cpu>-<os>
+  Codebot.Interop.Jolt      The Pascal declarations of jolted.h, one to one,
+                            with the same names
+  Codebot.Physics3D         Pascal records over the handles, the way
+                            Codebot.Physics wraps Chipmunk2D
+
+Rules followed by all of them:
+
+  - Only wrap what Jolt has directly. Nothing is made up in the C API or the
+    records. When something does not behave, look for the Jolt setting which
+    controls it rather than working around it. The few places where the C
+    API adds to Jolt, such as keeping track of which space a joint is in,
+    are listed in plan.txt.
+  - The C API and Codebot.Interop.Jolt keep the names of Jolt, so their
+    joints are constraints. The record fields of the C API are camelCase,
+    such as autoDetectPoint and motionType. Codebot.Interop.Jolt gives the
+    fields of all of its records in PascalCase, such as AutoDetectPoint and
+    MotionType, while its functions and their parameters keep the names of
+    the C API. Pascal does not tell case apart, so either spelling
+    compiles.
+  - Codebot.Physics3D gives the settings records shorter names and keeps
+    their fields as they are, and calls constraints joints, which is
+    shorter: TJoint, THingeJoint, and Space.NewJoint. Jolt's own term
+    constraint space, the frame some motor targets are given in, is kept.
+  - Vectors, quaternions, and matrices are passed by pointer in C, as
+    constref or out in Pascal, and are the TVec3, TQuaternion, and
+    TMatrix4x4 types of Codebot.Geometry, whose layouts match Jolt's. A
+    TQuaternion is stored as X, Y, Z, W, as Jolt stores it, and its
+    conversions to and from TMatrix4x4 turn the same way as Jolt, so a
+    rotation from Jolt can be used as it is.
+
+
+Building and linking
+--------------------
+
+C/build.sh runs CMake on Jolt and jolted.cpp and merges them into one
+libjolted.a: single precision, Release, position independent, no
+assertions, no debug renderer, profiler, or object streams, and no RTTI or
+exceptions. After a build, lib/x86_64-linux/libjolted.a is copied to the lib
+folder beside the Pascal units, where a program links it.
+
+Codebot.Interop.Jolt links libjolted.a with linklib, along with libstdc++,
+libm, libpthread, and libc, as Jolt is C++. Its {$librarypath lib} is a
+global switch, so it is given before the interface, where FPC accepts it.
+It is found relative to the folder the compiler runs in, so a Lazarus
+project which builds from the folder of the units and lists lib finds it,
+and a program built elsewhere gives its own library path with -Fl.
+
+A Pascal program unmasks floating point exceptions, while Jolt relies on
+IEEE arithmetic, so each C function masks them while Jolt runs, with
+FloatGuard, and restores them after. Worker threads are made with them
+masked. Pascal code needs to do nothing.
+
+C++ global objects need their constructors run when a program starts. A
+Free Pascal program never runs them for C++ code it links statically: its
+startup code passes glibc an init function of its own, which makes glibc
+skip the .init_array list of constructors, which would leave Jolt's globals
+as zeros. Body::sFixedToWorld would then have a rotation of zero, so every
+joint angle measured against the world would read pi, and hinge limits,
+springs, and motors attached to the world would push the wrong way. JPH_Init
+checks a flag set by a constructor of jolted.cpp, and when it is unset runs
+the whole list between __init_array_start and __init_array_end once. In a C
+or C++ program the constructors have already run and nothing is done.
+
+To check the C API compiles without building the library, compile
+jolted.cpp with -fsyntax-only and the defines and flags of
+C/build/x86_64-linux/CMakeFiles/jolted.dir/flags.make, and jolted.h as C.
+Record layouts are checked by printing SizeOf and field offsets from Pascal
+and sizeof and offsetof from C and comparing them.
+
+Physics is checked with small console programs, built against libjolted.a
+with no window, which step a space at 1/100 of a second and print what the
+bodies do: positions, angles, speeds, and whether they sleep. They list
+Codebot.System first, so threads are supported before other units start,
+and are built with fpc using @fpc.cfg, -Mdelphi, the -Fu paths of lazutils,
+codebot, and the folder of the units, and -Fl for its lib folder. A test
+must not sit in a folder holding old copies of the units, which the compiler
+would find first. The same checks can be made in C against libjolted.a,
+which shows whether a problem is in the C side or the Pascal side.
+
+
+Starting
+--------
+
+Codebot.Physics3D starts Jolt the first time a space, shape, path, group
+filter, or state recorder is made, or TSpace.FixedToWorld is used, and stops
+it when the unit is finalized if it was started. It is not started in the
+initialization of the unit, so a program which includes the unit but never
+uses physics never starts it. A program only makes a space:
+
+  Space := NewSpace;
+
+PhysicsVersion gives the version of the library, with the major, minor, and
+patch numbers in its bytes from high to low, and SetPhysicsTrace passes the
+messages Jolt writes to a function of your own.
+
+The default space holds up to 10240 bodies, uses one worker thread less than
+the number of processors, and has two object layers. Bodies in layerMoving
+collide with everything, and bodies in layerNonMoving only collide with
+moving bodies. NewSpace can also take TSpaceSettings, filled first with
+NewSpaceSettings, to change the limits, the threads, or the layers. A space
+is freed with Space.Free, which removes its joints and then destroys its
+bodies.
+
+Gravity defaults to 9.81 meters per second squared downward and is read and
+written with Space.Gravity.
+
+The way the simulation behaves is tuned with Jolt's own PhysicsSettings,
+which are read, changed, and written back as a whole:
+
+  Physics := Space.PhysicsSettings;
+  Physics.PointVelocitySleepThreshold := 0.1;
+  Space.PhysicsSettings := Physics;
+
+A space also gives BodyCount, ActiveBodyCount, MaxBodies, ActiveBodies, the
+bodies for a for in loop with Bodies, GetBounds for the box around every
+body, and WereBodiesInContact for two bodies which touched in the last step.
+ReleaseBodies destroys every body, and OptimizeBroadPhase rebuilds the
+broad phase trees, which is worth doing after many bodies are added at once.
+
+
+Records and ownership
+---------------------
+
+Each record of Codebot.Physics3D holds one field, Ref, the handle of the C
+API. It converts to and from the handle implicitly, and an array of records
+can be passed to C as an array of handles. IsNil tells whether a record
+refers to nothing.
+
+Shapes, physics materials, paths, joints, and group filters are reference
+counted by Jolt, and their records, TShape, TPhysicsMaterial, TPath, TJoint,
+and TGroupFilter, manage the references with management operators, the way
+interfaces do:
+
+  - A record holds one reference. Ref starts as nil, and every operator and
+    Free checks for nil.
+  - Copying a record adds a reference, and a record going out of scope or
+    being overwritten releases its reference.
+  - Free, or assigning nil, as in Box := nil, releases it at once. Free on a
+    joint also removes it from its space.
+  - A New function returns a record holding the one reference it was made
+    with. Getters which return a record, such as Body.Shape, and converting
+    a raw handle to a record add a reference.
+  - An object is freed when its last reference goes, whether it belongs to a
+    record or to Jolt. A body keeps references to its shape and group
+    filter, a joint to its path and to the joints a gear or rack and pinion
+    is given, and a space to its joints.
+
+So a shape can be made and handed to a body in one line, and lives as long
+as the body uses it:
+
+  Body := Space.NewBody(NewBox(0.5, 0.5, 0.5), 0, 10, 0);
+
+and a joint made by the space works whether its record is kept or not. Keep
+the record only to change the joint later or to remove it.
+
+TSpace, TBody, and TStateRecorder are not reference counted. A space and a
+state recorder are freed with Free, and a body with Free or by freeing its
+space. Copies of a TBody refer to nothing valid once the body is freed. The
+views of a joint as its kind, such as THingeJoint from AsHinge, hold no
+reference, so keep the TJoint, or the joint in its space, while using them.
+
+Settings records hold shapes and paths as raw handles without references, so
+keep a shape or path in a variable until what is made from the settings
+exists. NewBodySettings and NewPathSettings take no shape or path for that
+reason, as one made in the same line would be released at the end of it.
+
+Two things to know when adding to the records:
+
+  - A function returning a managed record may be handed the variable it is
+    assigned to as its result, still holding the old value. A New function
+    must release what its result holds before storing a new handle, or
+    A := NewBox(...) over an existing box leaks the old one. The private Own
+    and Share methods do this.
+  - Copying an array of handles from C into an array of records gives
+    records which hold no references, so each must add one, as
+    Space.Joints does.
+
+
+Shapes
+------
+
+Shapes are made with New shape functions which return a TShape. Sizes are in
+meters, and many take three numbers as well as a vector.
+
+  NewSphere(Radius)
+  NewBox(HalfX, HalfY, HalfZ)           half the width, height, and depth
+  NewCapsule(HalfHeight, Radius)        along y, HalfHeight being half the
+                                        straight middle, so the whole height
+                                        is 2 * (HalfHeight + Radius)
+  NewCylinder(HalfHeight, Radius)       along y
+  NewTaperedCapsule(HalfHeight, Top, Bottom)
+  NewTaperedCylinder(HalfHeight, Top, Bottom)
+  NewConvexHull(Points)                 the hull around points
+  NewTriangle(V1, V2, V3)
+  NewPlane(NormalX, NormalY, NormalZ, Constant, HalfExtent)
+  NewMesh(Vertices, Indices)            three indices a triangle
+  NewHeightField(Samples, Offset, Scale, SampleCount)
+  NewEmptyShape(X, Y, Z)                no volume, collides with nothing
+  NewStaticCompound(SubShapes)          SubShape(Shape, Position, Rotation)
+  NewMutableCompound(SubShapes)         can be changed with AddShape,
+                                        RemoveShape, ModifyShape, and
+                                        AdjustCenterOfMass
+  NewRotatedTranslated(Shape, X, Y, Z, Rotation)
+  NewScaled(Shape, X, Y, Z)
+  NewOffsetCenterOfMass(Shape, X, Y, Z)
+
+NewConvexHull, NewMesh, and NewHeightField also take settings, from
+NewConvexHullSettings, NewMeshSettings, and NewHeightFieldSettings, for
+their tolerances, the materials of each triangle or cell, the number for
+your own use of each triangle of a mesh, and the range and precision of the
+heights of a height field. The settings hold their points, triangles,
+samples, and materials as pointers, so keep those until the shape is made.
+A height field's heights and materials can be read and changed after it is
+made, and the bodies using it are then told with Body.NotifyShapeChanged.
+
+Physics materials, from NewPhysicsMaterial, mark a shape or the triangles of
+a mesh or height field. Jolt gives a material only a name and a color, so a
+program keeps anything else for each material, such as a friction, and finds
+the material of a hit from its sub shape. A convex shape has a Density,
+1000 by default, and a Material, set before bodies are made with it.
+
+A shape alone can be asked for its mass and inertia, bounds, inner radius,
+the leaf shape and material of a sub shape, the surface normal and
+supporting face of a sub shape, how much of it is under a plane, whether a
+ray hits it or a point is inside it, a scaled copy, and its triangles, which
+can draw any shape. Its UserData is a number for your own use.
+
+Boxes, cylinders, and hulls take a convex radius, 0.05 by default, which
+rounds their corners slightly and makes collisions faster. A convex shape
+has a density of 1000 kilograms per cubic meter, the density of water, so a
+body of 1 cubic meter weighs a tonne unless its mass is given.
+
+A plane is infinite and solid on the side its normal points away from, where
+a point P is on it when Normal.Dot(P) + Constant = 0, but only collides within
+HalfExtent of the origin. Planes, meshes, and height fields may only be used
+by static or kinematic bodies. After changing a mutable compound used by a
+body, call Body.NotifyShapeChanged with its center of mass before the
+change.
+
+
+Bodies
+------
+
+The simplest bodies are made with
+
+  Space.NewBody(Shape, X, Y, Z)          dynamic, in layerMoving
+  Space.NewStaticBody(Shape, X, Y, Z)    static, in layerNonMoving
+
+For more, fill TBodySettings from NewBodySettings, change it, and pass it
+to Space.NewBody. Its fields include the shape, position, rotation,
+velocities, object layer, motion type and quality, friction, restitution,
+damping, gravity factor, mass, sensor, AllowSleeping, AllowMotionChange,
+CollisionGroup, AllowedDOFs, the fastest speeds, solver step overrides, how
+the mass and inertia are found, and UserData:
+
+  Settings := NewBodySettings;
+  Settings.Shape := Shape;
+  Settings.Position := Position;
+  Settings.Rotation := Rotation;
+  Settings.MotionType := motionDynamic;
+  Settings.AllowSleeping := False;
+  Body := Space.NewBody(Settings);
+  Shape := nil;
+
+Space.NewBody returns a nil body when the space is full.
+
+A TBody has properties for its position, rotation, WorldTransform,
+velocities, friction, restitution, gravity factor, motion type and quality,
+layer, sensor, collision group, sleeping, damping, fastest speeds, inverse
+mass and inertia, allowed degrees of freedom, accumulated force and torque,
+its shape, its space, and Active, which is False while Jolt has it asleep.
+Its methods add forces, torques, and impulses at the center or at a point,
+move a kinematic body, read the velocity of a point, and save and restore
+its state. A static body has no motion, so its motion properties read 0 and
+setting them does nothing. Setting a position or rotation wakes the body.
+
+Body.UserData is a pointer for your own use, such as the object which draws
+the body, and is kept by the space rather than in the body, so it can be
+read from any thread. It starts as the UserData of the body settings, nil by
+default.
+
+Body.Free removes the joints in its space which hold the body, then removes
+the body from its space and destroys it.
+
+Jolt puts a body to sleep once every point on it has moved slower than the
+sleep threshold for half a second. Body.AllowSleeping turns this off after a
+body is made, as AllowSleeping does in its settings.
+
+A body can be made without being added to its space, with
+Space.NewBody(Settings, Activate, False), as Jolt's CreateBody does. It takes
+no part in the simulation and no query finds it until Body.Add, but it can
+hold a joint, such as the anchor of a body being dragged. Body.Remove takes
+a body out again, and Space.AddBodies, RemoveBodies, ActivateBodies, and
+DeactivateBodies work on many at once. Body.ApplyBuoyancyImpulse, called
+before each step, floats a body in a fluid.
+
+Bodies in the same collision group, with the same group filter and group
+id, collide only when the filter lets their sub groups collide. A table
+from NewGroupFilterTable with DisableCollision is how bodies held by a joint
+are kept from colliding with each other:
+
+  Filter := NewGroupFilterTable(2);
+  Filter.DisableCollision(0, 1);
+  A.CollisionGroup := CollisionGroup(Filter, 1, 0);
+  B.CollisionGroup := CollisionGroup(Filter, 1, 1);
+
+CollisionGroup with no arguments gives a group which is not set.
+
+
+Joints
+------
+
+Joints between two bodies, which Jolt calls constraints, are made by
+Space.NewJoint from settings made by the New settings functions, with an
+overload of NewJoint for the settings of each kind, and are held in TJoint
+records:
+
+  Fixed      NewFixedSettings
+  Point      NewPointSettings(Point)
+  Distance   NewDistanceSettings(Point1, Point2)
+  Hinge      NewHingeSettings(Point, HingeAxis, NormalAxis)
+  Slider     NewSliderSettings(Point, SliderAxis, NormalAxis)
+  Cone       NewConeSettings(Point, TwistAxis, HalfConeAngle)
+  SwingTwist NewSwingTwistSettings(Position, TwistAxis, PlaneAxis)
+  SixDOF     NewSixDOFSettings(Position)
+  Path       NewPathSettings
+  Gear       NewGearSettings(Axis1, Axis2, Teeth1, Teeth2)
+  Rack       NewRackAndPinionSettings(HingeAxis, SliderAxis, TeethRack,
+             RackLength, TeethPinion)
+  Pulley     NewPulleySettings(BodyPoint1, FixedPoint1, BodyPoint2,
+             FixedPoint2)
+
+Each settings function with no arguments fills the settings with the
+defaults of Jolt, in world space, and its overload also sets the points and
+axes most often given, using the same point and axes for both bodies. The
+fields are then changed directly. A hinge between a door and the world,
+turning around y with its normal axis along x, limited, and driven open by
+its motor:
+
+  Hinge := NewHingeSettings(Vec3(-4, 1.2, 0), Vec3(0, 1, 0), Vec3(1, 0, 0));
+  Hinge.LimitsMin := -Pi / 4;
+  Hinge.LimitsMax := Pi / 2;
+  Hinge.MotorSettings.MaxTorqueLimit := 500;
+  Hinge.MotorSettings.MinTorqueLimit := -500;
+  Door := Space.NewJoint(Hinge, TSpace.FixedToWorld, DoorBody);
+  Door.AsHinge.MotorState := motorPosition;
+  Door.AsHinge.TargetAngle := Pi / 2;
+
+  - Points and axes are given in world space where both bodies start, so a
+    joint holds the bodies as they are placed. Settings read back from a
+    joint with the Settings property of its view are in the local space of
+    its bodies.
+  - A hinge or slider takes a normal axis at a right angle to its main axis.
+    Its angle or position is measured from where the normal axes of the two
+    bodies line up, so giving body 2 a different normal axis, such as
+    NormalAxis2, makes it start away from rest.
+  - The As methods, such as AsHinge, AsSlider, or AsSixDOF, view a joint as
+    its kind, which must match the Kind of the joint, such as jointHinge, to
+    reach its limits, motors, springs, friction, and current angle or
+    position. A motor is off until its MotorState is set on the view, with
+    its target speed or position.
+  - TSpace.FixedToWorld is a body which never moves, for attaching a body to
+    the world. Only pass it to NewJoint. A path joint can not use it, as Jolt
+    reads the shape of its first body, which the body fixed to the world does
+    not have, so a path hangs from a static body instead. The points of a
+    path, from NewHermitePath, are relative to the center of mass of that
+    first body.
+  - A limit is made soft by its spring, a frequency in hertz and a damping,
+    which is the closest Jolt has to Chipmunk's damped springs: a distance
+    joint with equal minimum and maximum distances and a spring is a damped
+    spring, and a hinge with both limits 0 and a spring is a damped rotary
+    spring.
+  - A motor has torque or force limits which default to unlimited, so set
+    them when a motor would otherwise be too strong, and give a motor enough
+    force to lift what it drives.
+  - Six degrees of freedom settings use the record helper methods
+    MakeFreeAxis, MakeFixedAxis, and SetLimitedAxis with the axis constants,
+    such as axisTranslationX and axisRotationY.
+  - A gear's ratio is how many times gear 1 turns for each turn of gear 2,
+    the teeth of gear 2 over the teeth of gear 1, and its two gears turn the
+    opposite way. A rack and pinion's ratio is how many radians the pinion
+    turns for each meter the rack moves. Both settings have SetRatio. Give
+    each the hinge and slider joints of its bodies with SetJoints on its
+    view, which stops them drifting apart.
+  - Bodies held by a joint still collide with each other, so place them
+    with a small gap or put them in one collision group with a filter which
+    stops them colliding.
+
+A TJoint has Enabled, Priority, UserData, the solver step overrides, Body1
+and Body2, which can be assigned to TBody, Active, which is true while the
+joint is enabled and one of its bodies is awake, and Space, the space it is
+in or nil. NotifyShapeChanged tells a joint the center of mass of one of its
+bodies moved, and ResetWarmStart forgets the impulses of the last step.
+
+Joints do not need to be freed. Freeing a body removes the joints in its
+space which hold it, and freeing a space removes all of its joints, and a
+joint is freed when no record holds it. Free on a joint removes it at once.
+
+Space.AddJoint, RemoveJoint, AddJoints, RemoveJoints, JointCount, and Joints
+work on joints directly. RemoveJoint takes a joint out of its space and
+keeps it to add again with AddJoint. A joint is in at most one space, adding
+a joint already in a space does nothing, and removing one not in the space
+does nothing, so Free is safe after RemoveJoint, after its space is freed,
+and when either body is TSpace.FixedToWorld. A joint taken out with
+RemoveJoint and kept is not in the space, so freeing one of its bodies does
+not reach it. It then holds a freed body, and must only be released, not
+added again or read.
+
+The views of a joint give the impulses it applied in the last step to hold
+its bodies, such as THingeJoint.TotalLambdaPosition and
+TotalLambdaRotationLimits. Dividing one by the time of the step gives the
+force or torque, so a joint can be removed when it grows too large, which
+makes a breakable joint.
+
+A body is dragged the way the Jolt samples drag bodies. A small static
+anchor, made without being added to the space, is placed at the point
+grabbed, and a distance joint from the anchor to the body, from
+NewDistanceSettings(Point, Point) with a limit spring of about 2 hertz and a
+damping of 1, holds that point of the body to it. Before each step the
+anchor is moved to where the body is pulled and the body is woken. The
+spring pulls on the point grabbed rather than on the middle of the body, so
+a body on a hinge through its middle turns, which setting the velocity of
+the body could not do. Freeing the anchor lets go, as it frees the joint.
+
+
+Queries
+-------
+
+  Space.CastRay(Origin, Direction, Hit)   the closest hit, where the length
+                                          of Direction is the length of the
+                                          ray
+  Space.CastRay(Origin, Direction)        every hit, closest first
+  Space.CastShape(Shape, Scale, Start, Direction, Hit)
+  Space.CastShape(Shape, Scale, Start, Direction)
+  Space.CollideShape(Shape, Scale, Transform)
+                                          the bodies a shape overlaps
+  Space.CollidePoint(Point)               the bodies containing a point
+  Space.BroadPhaseCollide(Min, Max), (Center, Radius), (Point), and
+  (Orientation, HalfExtents)              bodies whose bounding boxes touch
+                                          a box, sphere, point, or turned box
+  Space.BroadPhaseCast(Origin, Direction), (Min, Max, Direction)
+                                          bodies whose bounding boxes a ray
+                                          or a swept box hits
+  Space.ActivateBodiesInBox(Min, Max)     wake the bodies in a box
+
+The queries returning arrays take a most number of hits, 256 by default,
+except the broad phase ones, which return every body found.
+
+Every query takes a filter, a PQueryFilter which is nil by default. A
+filter from NewQueryFilter(ObjectLayer) tests only the layers a body in that
+layer collides with, and its callbacks and list of ignored bodies skip
+layers, bodies, and sub shapes. The broad phase queries use only its layer
+parts, as Jolt's broad phase filters only by layer. The ray, shape cast, and
+collide shape queries also take settings, nil for the defaults, from
+NewRayCastSettings, NewShapeCastSettings, and NewCollideShapeSettings, such
+as whether the backs of faces are hit, and the collide shape settings hold
+the maximum separation distance. Hits give the body and the sub shape hit,
+from which Shape.MaterialOf or Body.MaterialOf gives its material.
+
+
+Callbacks and threads
+---------------------
+
+Step runs on the thread which calls it, and Jolt's worker threads run
+inside it. Bodies and joints can be made, changed, read, and freed from that
+thread with no locking, as long as nothing does so during Step.
+
+These are called during Step from the worker threads, often at the same
+time, and must not add, remove, or change bodies:
+
+  SetContactCallbacks       bodies starting, staying, and stopping touching
+  SetActivationCallbacks    bodies waking and going to sleep, while bodies
+                            are locked, so they must not read any body
+  AddStepListener           the start of every collision step, which may
+                            change velocities
+  SetCombineFriction        how the friction and restitution of two bodies
+  SetCombineRestitution     combine, or nil for the default
+  SetSimShapeFilter         whether two sub shapes collide
+
+Callbacks are declared cdecl, and each is passed the UserData pointer given
+with it. Their parameter types, such as PJPH_Contact, are declared in
+Codebot.Interop.Jolt. ClearContactCallbacks, ClearActivationCallbacks,
+ClearSimShapeFilter, and RemoveStepListener take them away.
+
+TContactCallbacks has four callbacks, any of which may be nil:
+
+  Validate     decides whether a contact found is kept, returning
+               validateAcceptContact, validateRejectContact,
+               validateAcceptAllContacts, or validateRejectAllContacts
+  Added        two bodies started touching
+  Persisted    two bodies are still touching, called every step
+  Removed      two sub shapes stopped touching, with a body nil if it was
+               destroyed
+
+The Added and Persisted callbacks get a TContact, with the two bodies, the
+sub shapes which touch, the normal which moves body 2 out of body 1, how far
+they overlap, the first contact point in world space, and every contact
+point on each body, which are only valid during the callback. They also get
+the TContactSettings of the contact, which they may change: the combined
+friction and restitution, scales of the mass and inertia of each body,
+whether it is a sensor, and a surface velocity, which moves what rests on a
+body like a conveyor belt.
+
+To act on contacts, the callback copies what it needs under a lock and the
+thread which steps reads it after Step returns, when the bodies are still
+alive and no worker is running. Body.UserData leads from a body to the
+object of your own:
+
+  procedure ContactAdded(UserData: Pointer; Contact: PJPH_Contact;
+    Settings: PJPH_ContactSettings); cdecl;
+  begin
+    TWorld(UserData).AddHit(Contact.Body1, Contact.Body2, Contact.Point);
+  end;
+
+  Callbacks := Default(TContactCallbacks);
+  Callbacks.UserData := World;
+  Callbacks.Added := ContactAdded;
+  Space.SetContactCallbacks(Callbacks);
+
+where AddHit pushes the bodies and the point onto lists inside a critical
+section, and the world reads and clears the lists after each step. The
+callbacks are copied, so the record need not be kept.
+
+Space.SaveState into a recorder from NewStateRecorder, then Rewind and
+Space.RestoreState, puts the whole simulation back, and Body.SaveState and
+RestoreState do one body. The state constants, such as stateBodies and
+stateAll, choose what a space saves. A recorder's bytes can be read and set
+with GetData and SetData.
+
+
+Stepping and drawing
+--------------------
+
+A space is stepped by the same time each call, such as in the Logic method
+of a Codebot scene, which runs every SceneLogicStep, 1/120 of a second:
+
+  procedure TMyScene.Logic;
+  begin
+    inherited Logic;
+    Space.Step(SceneLogicStep);
+  end;
+
+Step returns 0, or the JPH_STEP bits of any buffers of the space which were
+too small, and takes a number of collision steps, 1 by default, to split a
+long step into.
+
+Drawing reads Body.WorldTransform once a frame for each body and uses it as
+the model matrix, and Shape.Triangles(Scale) gives the triangles of any
+shape to build its mesh from.
+
+
+Tuning
+------
+
+  Discs which never stop
+      Wide flat cylinders, like coins, keep wobbling on their rims for 30
+      seconds or more, the wobble of Euler's disk. Jolt has no rolling
+      friction, and its default angular damping of 0.05 removes almost none
+      of the spin. An angular damping of 2 for loose bodies makes spinning
+      and rolling die out within a few seconds. Bodies held by joints can
+      keep the default of 0.05 so they swing and spin freely.
+
+  Piles which stay awake or freeze
+      Jolt puts a group of touching bodies to sleep together once every
+      point on all of them has moved slower than the sleep threshold for
+      half a second. With the default of 0.03 meters a second a big pile
+      stays awake 10 to 15 seconds, and with 0.2 it sleeps while still
+      visibly settling. A threshold of 0.1 lets a pile ease to a stop and
+      sleep 8 to 10 seconds after the last drop.
+
+  Pendulums which stop at a tilt
+      A swinging body moves slowly at the top of each swing, which Jolt
+      takes for being still, so with sleeping on a pendulum stops at a
+      tilt: after a few seconds with a threshold of 0.1, and after a minute
+      or so, about 5 degrees from straight down, with the default of 0.03.
+      Turn sleeping off for bodies held by joints which swing.
+
+  Motors which can not lift
+      A motor with a force or torque limit too small for the weight it moves
+      rocks near the bottom instead of going around. A box of 1 cubic meter
+      weighs a tonne at the default density, so give the shape a lower
+      density or the motor a higher limit.
+
+What does not help with piles:
+
+  - The contact buffers of the space do not fill, even with 400 bodies
+    dropped at once, so no contacts are dropped. Step returns the JPH_STEP
+    bits when they do.
+  - More position steps in the solver, 4 or 6 instead of 2, make piles
+    settle no faster.
+  - 20 velocity steps instead of 10, and a restitution of 0 so bodies do not
+    bounce, each make piles settle only a little calmer.

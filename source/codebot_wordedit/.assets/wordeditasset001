@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Word Edit</title>
+<style>
+  html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  #editor-host {
+    height: 100%;
+  }
+
+  #print-area {
+    display: none;
+  }
+
+  @media print {
+    html, body {
+      height: auto;
+      overflow: visible;
+    }
+
+    body > *:not(#print-area) {
+      display: none !important;
+    }
+
+    #print-area {
+      display: block;
+      font-family: "Liberation Serif", "Times New Roman", serif;
+      font-size: 12pt;
+      line-height: 1.4;
+    }
+
+    #print-area table {
+      border-collapse: collapse;
+    }
+
+    #print-area table:not([cellpadding]) th,
+    #print-area table:not([cellpadding]) td {
+      padding: 0.4rem;
+    }
+
+    #print-area table[border]:not([border="0"]):not([style*="border-width"]) th,
+    #print-area table[border]:not([border="0"]):not([style*="border-width"]) td {
+      border: 1px solid #ccc;
+    }
+
+    #print-area img {
+      max-width: 100%;
+      height: auto;
+    }
+
+    #print-area .mce-pagebreak {
+      break-after: page;
+      border: 0;
+      height: 0;
+    }
+  }
+</style>
+<script src="hugerte/hugerte.min.js"></script>
+</head>
+<body>
+<div id="editor-host"><textarea id="document"></textarea></div>
+<div id="print-area"></div>
+<script>
+/* This page is loaded by TCustomWordEdit in codebot.wordedit.controls.pas. It talks to
+   the control through prompt(). A message starting with "wordedit:" names a
+   command, the default text carries its data, and the control answers with
+   the text prompt returns, or null to decline. The control calls the
+   functions of the wordedit object below using ExecuteScript. */
+
+var wordedit = (function () {
+  var editor = null;
+  var loading = false;
+
+  function host(command, data) {
+    return window.prompt('wordedit:' + command, data === undefined ? '' : String(data));
+  }
+
+  /* The settings of the control are read before the editor is created */
+
+  var config = {};
+  try {
+    config = JSON.parse(host('config') || '{}');
+  } catch (e) {
+    config = {};
+  }
+
+  /* Content may be a complete html document or only the body of one */
+
+  function load(html) {
+    loading = true;
+    try {
+      var doc = new DOMParser().parseFromString(html || '', 'text/html');
+      editor.setContent(doc.body.innerHTML);
+      editor.undoManager.clear();
+      editor.setDirty(false);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function changed() {
+    if (!loading)
+      host('change');
+  }
+
+  /* The control asks for values it needs right away, and waits for the
+     reply carrying the id of its request */
+
+  function request(id, what) {
+    var value = '';
+    if (what === 'html')
+      value = editor.getContent();
+    else if (what === 'text')
+      value = editor.getContent({ format: 'text' });
+    else if (what.charAt(0) === '{')
+      value = search(JSON.parse(what));
+    else if (what === 'selectionhtml')
+      value = editor.selection.getContent();
+    else if (what === 'selectiontext')
+      value = editor.selection.getContent({ format: 'text' });
+    else if (what === 'xhtml') {
+      /* The body as well formed xml, which the control converts to other
+         document formats */
+      var doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' +
+        editor.getContent() + '</body></html>', 'text/html');
+      value = new XMLSerializer().serializeToString(doc.body);
+    }
+    host('reply', id + '\n' + value);
+  }
+
+  /* Find and replace use the search plugin of HugeRTE, and reply with the
+     position of the selected match and the number of matches, such as
+     "3 12", or "0 0" when nothing matches */
+
+  function search(op) {
+    var plugin = editor.plugins.searchreplace;
+    if (!plugin)
+      return '0 0';
+    if (op.op === 'find') {
+      plugin.done(false);
+      if (op.text)
+        plugin.find(op.text, op.matchCase === true, op.wholeWord === true, false);
+    }
+    else if (op.op === 'next')
+      plugin.next();
+    else if (op.op === 'prev')
+      plugin.prev();
+    else if (op.op === 'replace')
+      plugin.replace(op.text || '', true, false);
+    else if (op.op === 'replaceall') {
+      var all = searchStatus().count;
+      plugin.replace(op.text || '', true, true);
+      return '0 ' + all;
+    }
+    else if (op.op === 'done')
+      plugin.done(true);
+    var status = searchStatus();
+    return status.index + ' ' + status.count;
+  }
+
+  function searchStatus() {
+    var body = editor.getBody();
+    var count = 0;
+    var markers = body.querySelectorAll('span.mce-match-marker[data-mce-index]');
+    for (var i = 0; i < markers.length; i++)
+      count = Math.max(count, parseInt(markers[i].getAttribute('data-mce-index'), 10) + 1);
+    var selected = body.querySelector('span.mce-match-marker-selected[data-mce-index]');
+    var index = selected ? parseInt(selected.getAttribute('data-mce-index'), 10) + 1 : 0;
+    return { index: index, count: count };
+  }
+
+  function setModified(value) {
+    editor.setDirty(value);
+  }
+
+  function setReadOnly(value) {
+    editor.mode.set(value ? 'readonly' : 'design');
+  }
+
+  function exec(command, value) {
+    editor.execCommand(command, false, value === '' ? undefined : value);
+  }
+
+  function insertHtml(html) {
+    editor.insertContent(html);
+  }
+
+  function focus() {
+    editor.focus();
+  }
+
+  /* Only the document is printed, not the editor around it */
+
+  function print() {
+    document.getElementById('print-area').innerHTML = editor.getContent();
+    window.print();
+  }
+
+  window.addEventListener('afterprint', function () {
+    document.getElementById('print-area').innerHTML = '';
+  });
+
+  /* Images are inserted and edited with the image dialog of the control,
+     in place of the image plugin of HugeRTE. The page sends the selected
+     image, or an empty object for a new one. The control shows its dialog
+     after the prompt returns, since a dialog shown during a click would
+     keep the mouse grabbed, and then calls applyImage, with null when the
+     dialog was cancelled. */
+
+  var imageTarget = null;
+
+  function selectedImage() {
+    var node = editor.selection.getNode();
+    return node && node.nodeName === 'IMG' ? node : null;
+  }
+
+  function imageAlign(img) {
+    var style = img.style;
+    if (style.cssFloat === 'left')
+      return 'left';
+    if (style.cssFloat === 'right')
+      return 'right';
+    if (style.display === 'block' && style.marginLeft === 'auto' && style.marginRight === 'auto')
+      return 'center';
+    return '';
+  }
+
+  function openImage() {
+    var img = selectedImage();
+    var info = {};
+    imageTarget = img;
+    if (img) {
+      /* Margins are read in pixels from the computed style */
+      var style = editor.getWin().getComputedStyle(img);
+      info = {
+        src: img.getAttribute('src') || '',
+        alt: img.getAttribute('alt') || '',
+        width: parseInt(img.getAttribute('width'), 10) || img.width || 0,
+        height: parseInt(img.getAttribute('height'), 10) || img.height || 0,
+        align: imageAlign(img),
+        marginTop: Math.round(parseFloat(style.marginTop)) || 0,
+        marginRight: Math.round(parseFloat(style.marginRight)) || 0,
+        marginBottom: Math.round(parseFloat(style.marginBottom)) || 0,
+        marginLeft: Math.round(parseFloat(style.marginLeft)) || 0
+      };
+    }
+    host('imagedialog', JSON.stringify(info));
+  }
+
+  function applyImage(info) {
+    var img = imageTarget;
+    imageTarget = null;
+    if (!info || !info.src)
+      return;
+    var attrs = {
+      src: info.src,
+      alt: info.alt || null,
+      width: info.width > 0 ? String(info.width) : null,
+      height: info.height > 0 ? String(info.height) : null
+    };
+    var px = function (value) {
+      return value > 0 ? value + 'px' : '';
+    };
+    var styles = {
+      'float': '',
+      display: '',
+      margin: '',
+      'margin-top': px(info.marginTop),
+      'margin-right': px(info.marginRight),
+      'margin-bottom': px(info.marginBottom),
+      'margin-left': px(info.marginLeft)
+    };
+    if (info.align === 'left')
+      styles['float'] = 'left';
+    else if (info.align === 'right')
+      styles['float'] = 'right';
+    else if (info.align === 'center') {
+      styles.display = 'block';
+      styles['margin-left'] = 'auto';
+      styles['margin-right'] = 'auto';
+    }
+    editor.focus();
+    editor.undoManager.transact(function () {
+      if (img && editor.getBody().contains(img)) {
+        editor.dom.setAttribs(img, attrs);
+        editor.dom.setStyles(img, styles);
+        editor.selection.select(img);
+      } else {
+        img = editor.dom.create('img', attrs);
+        editor.dom.setStyles(img, styles);
+        editor.insertContent(img.outerHTML);
+      }
+    });
+    editor.nodeChanged();
+  }
+
+  /* Colors are chosen with the color dialog of the control, which replaces
+     the color picker dialog of HugeRTE. The page sends a title and the
+     current color, and the control calls applyColor once its dialog is
+     closed, with null when it was cancelled. */
+
+  var colorPending = null;
+
+  function currentColor(format) {
+    var win = editor.getWin();
+    var node = editor.selection.getStart();
+    var color;
+    if (format === 'forecolor')
+      return node && node.nodeType === 1 ? win.getComputedStyle(node).color : '';
+    while (node && node.nodeType === 1) {
+      color = win.getComputedStyle(node).backgroundColor;
+      if (color && color !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(color))
+        return color;
+      node = node.parentNode;
+    }
+    return '';
+  }
+
+  function openColor(title, value, apply) {
+    colorPending = apply;
+    host('colordialog', title + '\n' + (value || ''));
+  }
+
+  function chooseColor(format) {
+    var title = format === 'hilitecolor' ? 'Background Color' : 'Text Color';
+    openColor(title, currentColor(format), function (color) {
+      editor.execCommand('mceApplyTextcolor', format, color);
+    });
+  }
+
+  function applyColor(color) {
+    var apply = colorPending;
+    colorPending = null;
+    if (apply && color)
+      apply(color);
+  }
+
+  /* The custom color item of the color buttons opens a dialog with a single
+     colorpicker field, which is answered by the control instead. The window
+     manager is created after setup, so it is hooked once the editor is
+     initialized. */
+
+  function hookColorPicker(ed) {
+    var manager = ed.windowManager;
+    var open = manager.open;
+    manager.open = function (spec, params) {
+      var items = spec && spec.body && spec.body.items;
+      if (!items || items.length !== 1 || items[0].type !== 'colorpicker')
+        return open.call(manager, spec, params);
+      openColor('', spec.initialData ? spec.initialData.colorpicker : '', function (color) {
+        var api = {
+          getData: function () { return { colorpicker: color }; },
+          close: function () {}
+        };
+        if (spec.onAction)
+          spec.onAction(api, { name: 'hex-valid', value: true });
+        spec.onSubmit(api);
+      });
+      return { close: function () {} };
+    };
+  }
+
+  /* Fonts are set with the font dialog of the control. The page sends the
+     font of the selection, with sizes and spacing in points, and receives the
+     font chosen, or null when the dialog was cancelled. Only the properties
+     which changed are applied, so a selection of mixed fonts keeps what the
+     user left alone. */
+
+  var fontOriginal = null;
+
+  function points(px) {
+    return Math.round(parseFloat(px) * 0.75 * 2) / 2 || 0;
+  }
+
+  function firstFamily(stack) {
+    var name = (stack || '').split(',')[0].trim();
+    return name.replace(/^["']|["']$/g, '');
+  }
+
+  function cssFamily(name) {
+    return /^[A-Za-z][A-Za-z -]*$/.test(name) ? name : '"' + name.replace(/"/g, '') + '"';
+  }
+
+  function registerFontFormats(ed) {
+    ed.formatter.register({
+      wefontweight: { inline: 'span', styles: { fontWeight: '%value' } },
+      wefontstyle: { inline: 'span', styles: { fontStyle: '%value' } },
+      wesmallcaps: { inline: 'span', styles: { fontVariant: 'small-caps' } },
+      weallcaps: { inline: 'span', styles: { textTransform: 'uppercase' } },
+      wespacing: { inline: 'span', styles: { letterSpacing: '%value' } }
+    });
+  }
+
+  function openFont() {
+    var node = editor.selection.getStart();
+    if (!node || node.nodeType !== 1)
+      node = editor.getBody();
+    var style = editor.getWin().getComputedStyle(node);
+    var f = editor.formatter;
+    var caps = style.fontVariantCaps || style.fontVariant || '';
+    var sample = editor.selection.getContent({ format: 'text' }).trim();
+    if (sample.length > 40 || /[\r\n]/.test(sample))
+      sample = '';
+    fontOriginal = {
+      family: firstFamily(style.fontFamily),
+      size: points(style.fontSize),
+      bold: (parseInt(style.fontWeight, 10) || 400) >= 600,
+      italic: style.fontStyle === 'italic' || style.fontStyle === 'oblique',
+      underline: f.match('underline'),
+      strikethrough: f.match('strikethrough'),
+      smallCaps: caps.indexOf('small-caps') >= 0,
+      allCaps: style.textTransform === 'uppercase',
+      position: f.match('superscript') ? 'superscript' : (f.match('subscript') ? 'subscript' : ''),
+      spacing: style.letterSpacing === 'normal' ? 0 : points(style.letterSpacing),
+      color: style.color,
+      background: currentColor('hilitecolor')
+    };
+    var info = { sample: sample };
+    for (var key in fontOriginal)
+      info[key] = fontOriginal[key];
+    host('fontdialog', JSON.stringify(info));
+  }
+
+  /* Bold and italic can come from a heading or another element, which
+     removing the format does not undo, so those are turned off with a span */
+
+  function setFontToggle(on, name, styleFormat, offValue) {
+    var f = editor.formatter;
+    if (on)
+      f.apply(name);
+    else if (f.match(name))
+      f.remove(name);
+    else
+      f.apply(styleFormat, { value: offValue });
+  }
+
+  function setFormat(on, name) {
+    if (on)
+      editor.formatter.apply(name);
+    else
+      editor.formatter.remove(name);
+  }
+
+  function setColor(format, value) {
+    if (value)
+      editor.formatter.apply(format, { value: value });
+    else
+      editor.formatter.remove(format, { value: null }, undefined, true);
+  }
+
+  function applyFont(font) {
+    var o = fontOriginal;
+    fontOriginal = null;
+    if (!font || !o)
+      return;
+    var f = editor.formatter;
+    editor.focus();
+    editor.undoManager.transact(function () {
+      if (font.family && font.family !== o.family)
+        f.apply('fontname', { value: cssFamily(font.family) });
+      if (font.size > 0 && font.size !== o.size)
+        f.apply('fontsize', { value: font.size + 'pt' });
+      if (font.bold !== o.bold)
+        setFontToggle(font.bold, 'bold', 'wefontweight', 'normal');
+      if (font.italic !== o.italic)
+        setFontToggle(font.italic, 'italic', 'wefontstyle', 'normal');
+      if (font.underline !== o.underline)
+        setFormat(font.underline, 'underline');
+      if (font.strikethrough !== o.strikethrough)
+        setFormat(font.strikethrough, 'strikethrough');
+      if (font.smallCaps !== o.smallCaps)
+        setFormat(font.smallCaps, 'wesmallcaps');
+      if (font.allCaps !== o.allCaps)
+        setFormat(font.allCaps, 'weallcaps');
+      if (font.position !== o.position) {
+        f.remove('superscript');
+        f.remove('subscript');
+        if (font.position)
+          f.apply(font.position);
+      }
+      if (font.spacing !== o.spacing) {
+        f.remove('wespacing', { value: null }, undefined, true);
+        if (font.spacing)
+          f.apply('wespacing', { value: font.spacing + 'pt' });
+      }
+      if (font.color !== o.color)
+        setColor('forecolor', font.color);
+      if (font.background !== o.background)
+        setColor('hilitecolor', font.background);
+    });
+    editor.nodeChanged();
+  }
+
+  /* Pasted and dropped images are also stored as data uris */
+
+  function uploadImage(blobInfo) {
+    return Promise.resolve('data:' + blobInfo.blob().type + ';base64,' + blobInfo.base64());
+  }
+
+  function setup(ed) {
+    editor = ed;
+    ed.addCommand('mcePrint', print);
+    ed.addCommand('mceImage', openImage);
+    ed.ui.registry.addButton('image', {
+      icon: 'image',
+      tooltip: 'Insert/edit image',
+      onAction: openImage
+    });
+    ed.ui.registry.addMenuItem('image', {
+      icon: 'image',
+      text: 'Image...',
+      onAction: openImage
+    });
+    ed.ui.registry.addContextMenu('image', {
+      update: function (element) {
+        return element.nodeName === 'IMG' ? 'image' : '';
+      }
+    });
+    ed.on('dblclick', function (e) {
+      if (e.target && e.target.nodeName === 'IMG') {
+        editor.selection.select(e.target);
+        openImage();
+      }
+    });
+    ed.on('input change undo redo', changed);
+    ed.on('dirty', function () {
+      if (!loading)
+        host('modified', '1');
+    });
+    ed.on('NodeChange', function () {
+      if (!loading)
+        host('selection');
+    });
+    ed.on('init', function () {
+      hookColorPicker(ed);
+      registerFontFormats(ed);
+      /* Find and replace are shown by the control */
+      ed.shortcuts.add('meta+f', '', function () { host('find'); });
+      ed.shortcuts.add('meta+h', '', function () { host('replace'); });
+      ed.shortcuts.add('meta+d', '', openFont);
+      /* Cut, copy, and paste use the clipboard of the control */
+      ed.shortcuts.add('meta+x', '', function () { host('cut'); });
+      ed.shortcuts.add('meta+c', '', function () { host('copy'); });
+      ed.shortcuts.add('meta+v', '', function () { host('paste'); });
+      var html = host('ready');
+      load(html === null ? '' : html);
+    });
+  }
+
+  var dark = config.theme === 'dark' || (config.theme !== 'light' &&
+    window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  var contentCss = dark ? 'dark' : (config.pageView === false ? 'default' : 'document');
+  var contentStyle = 'body { font-family: "Liberation Serif", "Times New Roman", serif; font-size: 12pt; line-height: 1.4; }';
+  if (config.contentStyle)
+    contentStyle += '\n' + config.contentStyle;
+
+  hugerte.init({
+    selector: '#document',
+    height: '100%',
+    resize: false,
+    skin: dark ? 'oxide-dark' : 'oxide',
+    content_css: contentCss,
+    content_style: contentStyle,
+    placeholder: config.placeholder || '',
+    readonly: config.readOnly === true,
+    plugins: 'accordion advlist anchor autolink charmap code codesample directionality emoticons help ' +
+      'insertdatetime link lists media nonbreaking pagebreak preview searchreplace table visualblocks visualchars wordcount',
+    menubar: config.menuBar === false ? false : 'file edit view insert format tools table help',
+    menu: {
+      file: { title: 'File', items: 'preview print' }
+    },
+    toolbar: config.toolBar === false ? false : 'print | undo redo | blocks fontfamily fontsize | ' +
+      'bold italic underline strikethrough subscript superscript | forecolor backcolor | ' +
+      'alignleft aligncenter alignright alignjustify | lineheight | bullist numlist outdent indent | ' +
+      'link image table charmap pagebreak | ltr rtl | removeformat',
+    toolbar_mode: 'wrap',
+    statusbar: config.statusBar !== false,
+    font_family_formats: 'Serif=Liberation Serif,Times New Roman,serif; Sans Serif=Liberation Sans,Arial,sans-serif; ' +
+      'Monospace=Liberation Mono,Courier New,monospace; Arial=arial,helvetica,sans-serif; ' +
+      'Courier New=courier new,courier,monospace; Georgia=georgia,palatino,serif; ' +
+      'Tahoma=tahoma,arial,helvetica,sans-serif; Times New Roman=times new roman,times,serif; ' +
+      'Trebuchet MS=trebuchet ms,geneva,sans-serif; Verdana=verdana,geneva,sans-serif',
+    font_size_formats: '8pt 9pt 10pt 11pt 12pt 14pt 16pt 18pt 20pt 24pt 28pt 36pt 48pt 72pt',
+    contextmenu: 'link image table',
+    automatic_uploads: true,
+    images_upload_handler: uploadImage,
+    paste_data_images: true,
+    table_default_styles: { 'border-collapse': 'collapse', 'width': '100%' },
+    table_default_attributes: { border: '1' },
+    browser_spellcheck: config.spellCheck !== false,
+    convert_urls: false,
+    promotion: false,
+    branding: false,
+    setup: setup
+  });
+
+  return {
+    load: load,
+    request: request,
+    setModified: setModified,
+    setReadOnly: setReadOnly,
+    exec: exec,
+    insertHtml: insertHtml,
+    focus: focus,
+    print: print,
+    applyImage: applyImage,
+    chooseColor: chooseColor,
+    applyColor: applyColor,
+    openFont: openFont,
+    applyFont: applyFont
+  };
+})();
+</script>
+</body>
+</html>

@@ -32,7 +32,13 @@ type
   {$endif}
 
 const
+  { Windows sets hold a count and a list of handles, while Unix sets are a
+    bitmap of 1024 file descriptors }
+  {$ifdef windows}
   FD_SETSIZE = 64;
+  {$else}
+  FD_SETSIZE = 1024;
+  {$endif}
   F_GETFL = 3;
   F_SETFL = 4;
 
@@ -42,15 +48,28 @@ const
 
 type
   PFDSet = ^TFDSet;
+  {$ifdef windows}
   TFDSet = record
     fd_count: LongWord;
     fd_array: array[0..FD_SETSIZE-1] of TSocketHandle;
   end;
+  {$else}
+  TFDSet = record
+    fds_bits: array[0..FD_SETSIZE div (8 * SizeOf(PtrUInt)) - 1] of PtrUInt;
+  end;
+  {$endif}
 
+  { Unix uses long fields which are 64 bits wide on 64 bit systems, while
+    Windows always uses 32 bit fields }
   PTimeVal = ^TTimeVal;
   TTimeVal = record
+    {$ifdef windows}
     tv_sec: LongInt;
     tv_usec: LongInt;
+    {$else}
+    tv_sec: PtrInt;
+    tv_usec: PtrInt;
+    {$endif}
   end;
 
   SunB = packed record
@@ -246,21 +265,43 @@ const
 
 { Option flags per-socket. }
 
+  {$ifdef linux}
+  SO_DEBUG = 1; // turn on debugging info recording
+  SO_ACCEPTCONN = 30; // socket has had listen()
+  SO_REUSEADDR = 2; // allow local address reuse
+  SO_KEEPALIVE = 9; // keep connections alive
+  SO_DONTROUTE = 5; // just use interface addresses
+  SO_BROADCAST = 6; // permit sending of broadcast msgs
+  SO_LINGER = 13; // linger on close if data present
+  SO_OOBINLINE = 10; // leave received OOB data in line
+  {$else}
   SO_DEBUG = $0001; // turn on debugging info recording
   SO_ACCEPTCONN = $0002; // socket has had listen()
   SO_REUSEADDR = $0004; // allow local address reuse
-  SO_EXCLUSIVEADDRUSE = LongWord(not SO_REUSEADDR);
   SO_KEEPALIVE = $0008; // keep connections alive
   SO_DONTROUTE = $0010; // just use interface addresses
   SO_BROADCAST = $0020; // permit sending of broadcast msgs
-  SO_USELOOPBACK = $0040; // bypass hardware when possible
   SO_LINGER = $0080; // linger on close if data present
   SO_OOBINLINE = $0100; // leave received OOB data in line
+  {$endif}
+  SO_EXCLUSIVEADDRUSE = LongWord(not SO_REUSEADDR);
+  SO_USELOOPBACK = $0040; // bypass hardware when possible
 
   SO_DONTLINGER = $ff7f;
 
 { Additional options. }
 
+  {$ifdef linux}
+  SO_SNDBUF = 7; // send buffer size
+  SO_RCVBUF = 8; // receive buffer size
+  SO_SNDLOWAT = 19; // send low-water mark
+  SO_RCVLOWAT = 18; // receive low-water mark
+  SO_SNDTIMEO = 21; // send timeout
+  SO_RCVTIMEO = 20; // receive timeout
+  SO_ERROR = 4; // get error status and clear
+  SO_TYPE = 3; // get socket type
+  {$else}
+  SO_SNDBUF = $1001; // send buffer size
   SO_RCVBUF = $1002; // receive buffer size
   SO_SNDLOWAT = $1003; // send low-water mark
   SO_RCVLOWAT = $1004; // receive low-water mark
@@ -268,6 +309,7 @@ const
   SO_RCVTIMEO = $1006; // receive timeout
   SO_ERROR = $1007; // get error status and clear
   SO_TYPE = $1008; // get socket type
+  {$endif}
   {$ifdef darwin}
   SO_NOSIGPIPE = $1022; // do not raise SIGPIPE when writing to a closed socket
   {$endif}
@@ -376,7 +418,13 @@ type
   end;
 
 const
+  { Linux numbers its socket level and socket options differently from
+    Windows and the BSD derived systems such as macOS }
+  {$ifdef linux}
+  SOL_SOCKET = 1;
+  {$else}
   SOL_SOCKET = $FFFF;
+  {$endif}
   SOMAXCONN = 5;
   MSG_OOB = $1;
   MSG_PEEK = $2;
@@ -462,6 +510,11 @@ const
   WSANO_ADDRESS = WSANO_DATA;
   NO_ADDRESS = WSANO_ADDRESS;
 
+  { Error codes returned by SocketLastError. Windows reports WSA error codes,
+    macOS uses the same numbers less WSABASEERR, and Linux has its own numbers }
+  {$ifdef windows}
+  EINTR = WSAEINTR;
+  EAGAIN = WSAEWOULDBLOCK;
   EWOULDBLOCK = WSAEWOULDBLOCK;
   EINPROGRESS = WSAEINPROGRESS;
   EALREADY = WSAEALREADY;
@@ -499,6 +552,88 @@ const
   EDQUOT = WSAEDQUOT;
   ESTALE = WSAESTALE;
   EREMOTE = WSAEREMOTE;
+  {$else}
+  EINTR = 4;
+  {$ifdef linux}
+  EAGAIN = 11;
+  EWOULDBLOCK = 11;
+  EINPROGRESS = 115;
+  EALREADY = 114;
+  ENOTSOCK = 88;
+  EDESTADDRREQ = 89;
+  EMSGSIZE = 90;
+  EPROTOTYPE = 91;
+  ENOPROTOOPT = 92;
+  EPROTONOSUPPORT = 93;
+  ESOCKTNOSUPPORT = 94;
+  EOPNOTSUPP = 95;
+  EPFNOSUPPORT = 96;
+  EAFNOSUPPORT = 97;
+  EADDRINUSE = 98;
+  EADDRNOTAVAIL = 99;
+  ENETDOWN = 100;
+  ENETUNREACH = 101;
+  ENETRESET = 102;
+  ECONNABORTED = 103;
+  ECONNRESET = 104;
+  ENOBUFS = 105;
+  EISCONN = 106;
+  ENOTCONN = 107;
+  ESHUTDOWN = 108;
+  ETOOMANYREFS = 109;
+  ETIMEDOUT = 110;
+  ECONNREFUSED = 111;
+  ELOOP = 40;
+  ENAMETOOLONG = 36;
+  EHOSTDOWN = 112;
+  EHOSTUNREACH = 113;
+  ENOTEMPTY = 39;
+  EPROCLIM = WSAEPROCLIM;
+  EUSERS = 87;
+  EDQUOT = 122;
+  ESTALE = 116;
+  EREMOTE = 66;
+  {$else}
+  EAGAIN = WSAEWOULDBLOCK - WSABASEERR;
+  EWOULDBLOCK = WSAEWOULDBLOCK - WSABASEERR;
+  EINPROGRESS = WSAEINPROGRESS - WSABASEERR;
+  EALREADY = WSAEALREADY - WSABASEERR;
+  ENOTSOCK = WSAENOTSOCK - WSABASEERR;
+  EDESTADDRREQ = WSAEDESTADDRREQ - WSABASEERR;
+  EMSGSIZE = WSAEMSGSIZE - WSABASEERR;
+  EPROTOTYPE = WSAEPROTOTYPE - WSABASEERR;
+  ENOPROTOOPT = WSAENOPROTOOPT - WSABASEERR;
+  EPROTONOSUPPORT = WSAEPROTONOSUPPORT - WSABASEERR;
+  ESOCKTNOSUPPORT = WSAESOCKTNOSUPPORT - WSABASEERR;
+  EOPNOTSUPP = WSAEOPNOTSUPP - WSABASEERR;
+  EPFNOSUPPORT = WSAEPFNOSUPPORT - WSABASEERR;
+  EAFNOSUPPORT = WSAEAFNOSUPPORT - WSABASEERR;
+  EADDRINUSE = WSAEADDRINUSE - WSABASEERR;
+  EADDRNOTAVAIL = WSAEADDRNOTAVAIL - WSABASEERR;
+  ENETDOWN = WSAENETDOWN - WSABASEERR;
+  ENETUNREACH = WSAENETUNREACH - WSABASEERR;
+  ENETRESET = WSAENETRESET - WSABASEERR;
+  ECONNABORTED = WSAECONNABORTED - WSABASEERR;
+  ECONNRESET = WSAECONNRESET - WSABASEERR;
+  ENOBUFS = WSAENOBUFS - WSABASEERR;
+  EISCONN = WSAEISCONN - WSABASEERR;
+  ENOTCONN = WSAENOTCONN - WSABASEERR;
+  ESHUTDOWN = WSAESHUTDOWN - WSABASEERR;
+  ETOOMANYREFS = WSAETOOMANYREFS - WSABASEERR;
+  ETIMEDOUT = WSAETIMEDOUT - WSABASEERR;
+  ECONNREFUSED = WSAECONNREFUSED - WSABASEERR;
+  ELOOP = WSAELOOP - WSABASEERR;
+  ENAMETOOLONG = WSAENAMETOOLONG - WSABASEERR;
+  EHOSTDOWN = WSAEHOSTDOWN - WSABASEERR;
+  EHOSTUNREACH = WSAEHOSTUNREACH - WSABASEERR;
+  ENOTEMPTY = WSAENOTEMPTY - WSABASEERR;
+  EPROCLIM = WSAEPROCLIM - WSABASEERR;
+  EUSERS = WSAEUSERS - WSABASEERR;
+  EDQUOT = WSAEDQUOT - WSABASEERR;
+  ESTALE = WSAESTALE - WSABASEERR;
+  EREMOTE = WSAEREMOTE - WSABASEERR;
+  {$endif}
+  {$endif}
 
 {$ifdef windows}
   FIONBIO = $8004667E;
@@ -594,7 +729,112 @@ function SocketsInit: Boolean;
   nothing elsewhere. }
 procedure SocketNoSigPipe(S: TSocketHandle);
 
+{ Return the error code of the last failed socket call on this thread, which
+  can be compared to the E constants such as EWOULDBLOCK }
+function SocketLastError: LongInt;
+
+{ Remove all sockets from a set used by select }
+procedure FD_ZERO(out FDSet: TFDSet);
+{ Add a socket to a set used by select }
+procedure FD_SET(S: TSocketHandle; var FDSet: TFDSet);
+{ Remove a socket from a set used by select }
+procedure FD_CLR(S: TSocketHandle; var FDSet: TFDSet);
+{ Returns true if a socket is in a set after select returns }
+function FD_ISSET(S: TSocketHandle; const FDSet: TFDSet): Boolean;
+
 implementation
+
+{$ifdef windows}
+function SocketLastError: LongInt;
+begin
+  Result := WSAGetLastError;
+end;
+
+procedure FD_ZERO(out FDSet: TFDSet);
+begin
+  FDSet.fd_count := 0;
+end;
+
+procedure FD_SET(S: TSocketHandle; var FDSet: TFDSet);
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(FDSet.fd_count) - 1 do
+    if FDSet.fd_array[I] = S then
+      Exit;
+  if FDSet.fd_count < FD_SETSIZE then
+  begin
+    FDSet.fd_array[FDSet.fd_count] := S;
+    Inc(FDSet.fd_count);
+  end;
+end;
+
+procedure FD_CLR(S: TSocketHandle; var FDSet: TFDSet);
+var
+  I, J: Integer;
+begin
+  for I := 0 to Integer(FDSet.fd_count) - 1 do
+    if FDSet.fd_array[I] = S then
+    begin
+      for J := I to Integer(FDSet.fd_count) - 2 do
+        FDSet.fd_array[J] := FDSet.fd_array[J + 1];
+      Dec(FDSet.fd_count);
+      Exit;
+    end;
+end;
+
+function FD_ISSET(S: TSocketHandle; const FDSet: TFDSet): Boolean;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(FDSet.fd_count) - 1 do
+    if FDSet.fd_array[I] = S then
+      Exit(True);
+  Result := False;
+end;
+{$else}
+{$ifdef darwin}
+function errnolocation: PLongInt; cdecl; external 'libSystem.dylib' name '__error';
+{$else}
+function errnolocation: PLongInt; cdecl; external 'libc.so' name '__errno_location';
+{$endif}
+
+function SocketLastError: LongInt;
+begin
+  Result := errnolocation^;
+end;
+
+const
+  BitsPerWord = 8 * SizeOf(PtrUInt);
+
+procedure FD_ZERO(out FDSet: TFDSet);
+begin
+  FillChar(FDSet, SizeOf(FDSet), 0);
+end;
+
+procedure FD_SET(S: TSocketHandle; var FDSet: TFDSet);
+begin
+  if (S >= 0) and (S < FD_SETSIZE) then
+    FDSet.fds_bits[S div BitsPerWord] := FDSet.fds_bits[S div BitsPerWord] or
+      (PtrUInt(1) shl (S mod BitsPerWord));
+end;
+
+procedure FD_CLR(S: TSocketHandle; var FDSet: TFDSet);
+begin
+  if (S >= 0) and (S < FD_SETSIZE) then
+    FDSet.fds_bits[S div BitsPerWord] := FDSet.fds_bits[S div BitsPerWord] and
+      not (PtrUInt(1) shl (S mod BitsPerWord));
+end;
+
+function FD_ISSET(S: TSocketHandle; const FDSet: TFDSet): Boolean;
+begin
+  if (S >= 0) and (S < FD_SETSIZE) then
+    Result := FDSet.fds_bits[S div BitsPerWord] and
+      (PtrUInt(1) shl (S mod BitsPerWord)) <> 0
+  else
+    Result := False;
+end;
+{$endif}
 
 procedure SocketNoSigPipe(S: TSocketHandle);
 {$ifdef darwin}
@@ -623,16 +863,6 @@ begin
   Result := Initialized;
 end;
 {$else}
-
-{$ifdef linux}
-function geterrnolocation: PLongInt; apicall; libsocket name '__errno_location';
-
-function errno: LongInt;
-begin
-  Result := geterrnolocation^;
-end;
-{$endif}
-
 function SocketsInit: Boolean;
 begin
   Result := True;

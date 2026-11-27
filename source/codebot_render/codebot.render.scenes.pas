@@ -97,6 +97,10 @@ type
     { Hosts which own an OpenGL context apply VSync to it }
     function GetVSync: Boolean; virtual;
     procedure SetVSync(Value: Boolean); virtual;
+    { Hosts which can stream their frames and sound apply Casting. Others
+      are never casting. }
+    function GetCasting: Boolean; virtual;
+    procedure SetCasting(Value: Boolean); virtual;
     function GetAssetKey: LongWord;
     procedure SetAssetKey(Value: LongWord);
     { BuildDat returns true if the program was started with --build-dat. The
@@ -125,6 +129,11 @@ type
     { When VSync is True each frame waits for the vertical sync of the
       display. It is used from the render thread. }
     property VSync: Boolean read GetVSync write SetVSync;
+    { When Casting is True the frames and sound of the host are streamed,
+      such as to a TV. Setting it to True does nothing on a host which
+      cannot stream, and it becomes False by itself if streaming stops. It
+      is used from the render thread. }
+    property Casting: Boolean read GetCasting write SetCasting;
     { The key of the dat file holding the assets of the program, which is
       four bytes such as $A1B2C3D4. It is the same for every host, and is
       set before a scene is run. Zero, the default, means there is no key,
@@ -139,7 +148,14 @@ function SceneHost: TSceneHost;
 procedure SetSceneHost(Host: TSceneHost);
 
 { TScene is the base class of everything a host shows. Override Initialize,
-  Logic, and Render to make a scene. }
+  Logic, and Render to make a scene.
+
+  An animated scene runs Logic on a thread of its own, SceneLogicStep apart,
+  so its logic keeps time while the render thread waits on the display. The
+  scene is locked while Logic, Render, and the input events run, so they
+  never run at the same time. The render thread also runs any Logic which is
+  due before it renders, so a frame never finds the logic behind it. Logic
+  must not wait on the render thread, such as with TThread.Synchronize. }
 
 type
   TScene = class
@@ -153,6 +169,14 @@ type
     FHeight: Integer;
     FLogicPhase: Boolean;
     FLogicTime: Double;
+    FLogicThreadId: TThreadID;
+    FLogicThread: TThread;
+    FLogicFailure: TObject;
+    FLock: TRTLCriticalSection;
+    FClock: IStopwatch;
+    FClockOffset: Double;
+    procedure CatchUp(Current: Double);
+    procedure ThreadLogic;
     function GetTime: Double;
     function GetCanvas: ICanvas;
     function GetFont: IFont;
@@ -163,6 +187,13 @@ type
     { Create a scene of a size using the scene host of the calling thread }
     constructor Create(Width, Height: Integer); virtual;
     destructor Destroy; override;
+    { The logic thread is stopped before the destructors of descendants free
+      what it uses }
+    procedure BeforeDestruction; override;
+    { Lock the scene against its logic thread. Hosts lock it while they give
+      it input events. Locks may be nested, and each Lock needs an Unlock. }
+    procedure Lock;
+    procedure Unlock;
     { Name of the scene }
     function Name: string; virtual;
     { KeyEvent is fired when a keyboard action occurs }
@@ -178,14 +209,16 @@ type
     procedure DoMouseUp(var Args: TSceneMouseArgs); virtual;
     procedure DoMouseWheel(var Args: TSceneWheelArgs); virtual;
     procedure DoTextInput(var Args: TSceneTextArgs); virtual;
-    { Update causes a and Logic, Resize, and Render methods to be invoked in
-      that order }
+    { Update runs the Logic which is due, then Resize and Render, with the
+      scene locked }
     procedure Update(Width, Height: Integer; Time: Double);
     { Initialize has an active context and is called during Create }
     procedure Initialize; virtual;
     { Finalize has an active context and is called during Destroy }
     procedure Finalize; virtual;
-    { Logic phase allows you to calculate logic and has no current context }
+    { Logic phase allows you to calculate logic and has no current context.
+      In an animated scene it runs on the logic thread, or on the render
+      thread when a frame catches up on it. }
     procedure Logic; virtual;
     { Render phase allows you render and has a current context }
     procedure Render; virtual;
@@ -193,6 +226,14 @@ type
       thread the host runs for the scene, or 0 when the scene does not need a
       step thread. It is read once after the scene is created. }
     function StepInterval: Double; virtual;
+    { FrameDue is asked by TApplication on every pass of its loop, before it
+      draws a frame. True, the default, draws the frame. False draws none
+      and swaps no buffers: the host goes on delivering input, waiting for
+      the next event at most a millisecond, and asks again. A scene which
+      draws slowly but handles its input and other work quickly returns
+      false until its next frame is due, and does that work here. It is
+      called with the scene locked and the context current. }
+    function FrameDue: Boolean; virtual;
     { Step is called on the step thread at a fixed rate when StepInterval is
       greater than 0. It runs at the same time as Logic and Render, so data
       they share must be protected. It has no current context. }
@@ -218,7 +259,7 @@ type
   TSceneClass = class of TScene;
 
 const
-  SceneLogicStep = Double(1 / 100);
+  SceneLogicStep = Double(1 / 240);
 
 implementation
 
@@ -227,6 +268,44 @@ uses
 
 threadvar
   CurrentHost: TSceneHost;
+
+{ TLogicThread runs the Logic of a scene as it falls due. An exception raised
+  by Logic stops the thread and is raised by the next Update of the scene. }
+
+type
+  TLogicThread = class(TThread)
+  private
+    FScene: TScene;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(Scene: TScene);
+  end;
+
+constructor TLogicThread.Create(Scene: TScene);
+begin
+  FScene := Scene;
+  inherited Create(False);
+end;
+
+procedure TLogicThread.Execute;
+begin
+  CurrentHost := FScene.FHost;
+  try
+    while not Terminated do
+    begin
+      FScene.ThreadLogic;
+      Sleep(1);
+    end;
+  except
+    FScene.Lock;
+    try
+      FScene.FLogicFailure := AcquireExceptionObject;
+    finally
+      FScene.Unlock;
+    end;
+  end;
+end;
 
 function SceneHost: TSceneHost;
 begin
@@ -275,11 +354,22 @@ begin
   FVSync := Value;
 end;
 
+function TSceneHost.GetCasting: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TSceneHost.SetCasting(Value: Boolean);
+begin
+end;
+
 { TScene }
 
 constructor TScene.Create(Width, Height: Integer);
 begin
   inherited Create;
+  InitCriticalSection(FLock);
+  FClock := StopwatchCreate;
   FHost := CurrentHost;
   FAnimated := True;
   FWidth := Width;
@@ -294,7 +384,63 @@ end;
 destructor TScene.Destroy;
 begin
   Finalize;
+  FLogicFailure.Free;
+  DoneCriticalSection(FLock);
   inherited Destroy;
+end;
+
+procedure TScene.BeforeDestruction;
+begin
+  if FLogicThread <> nil then
+  begin
+    FLogicThread.Terminate;
+    FLogicThread.WaitFor;
+    FLogicThread.Free;
+    FLogicThread := nil;
+  end;
+  inherited BeforeDestruction;
+end;
+
+procedure TScene.Lock;
+begin
+  EnterCriticalSection(FLock);
+end;
+
+procedure TScene.Unlock;
+begin
+  LeaveCriticalSection(FLock);
+end;
+
+{ CatchUp runs Logic once for every whole step of time up to Current. It is
+  called with the scene locked. }
+
+procedure TScene.CatchUp(Current: Double);
+begin
+  FLogicPhase := True;
+  FLogicThreadId := GetCurrentThreadId;
+  try
+    while FLogicTime < Current do
+    begin
+      FLogicTime := FLogicTime + SceneLogicStep;
+      Logic;
+    end;
+  finally
+    FLogicPhase := False;
+  end;
+end;
+
+{ ThreadLogic runs the Logic which is due on the logic thread. The time of
+  the scene is its clock moved to the time of the last Update. }
+
+procedure TScene.ThreadLogic;
+begin
+  Lock;
+  try
+    if FAnimated and (FLogicFailure = nil) then
+      CatchUp(FClock.Calculate + FClockOffset);
+  finally
+    Unlock;
+  end;
 end;
 
 procedure TScene.Resize;
@@ -364,31 +510,50 @@ begin
 end;
 
 procedure TScene.Update(Width, Height: Integer; Time: Double);
+var
+  Failure: TObject;
 begin
-  if FBaseTime = 0 then
-    FBaseTime := Time;
-  FTime := Time - FBaseTime;
-  FLogicPhase := True;
-  if FAnimated then
-    { Logic runs once for every whole step of time that has passed }
-    while FLogicTime < FTime do
+  Lock;
+  try
+    if FLogicFailure <> nil then
     begin
-      FLogicTime := FLogicTime + SceneLogicStep;
-      Logic;
+      Failure := FLogicFailure;
+      FLogicFailure := nil;
+      raise Failure;
+    end;
+    if FBaseTime = 0 then
+      FBaseTime := Time;
+    FTime := Time - FBaseTime;
+    FClockOffset := FTime - FClock.Calculate;
+    if FAnimated then
+    begin
+      { Logic runs once for every whole step of time that has passed, here
+        when the logic thread has not run it yet }
+      CatchUp(FTime);
+      if FLogicThread = nil then
+        FLogicThread := TLogicThread.Create(Self);
     end
-  else
-  begin
-    FLogicTime := FTime;
-    Logic;
+    else
+    begin
+      FLogicPhase := True;
+      FLogicThreadId := GetCurrentThreadId;
+      try
+        FLogicTime := FTime;
+        Logic;
+      finally
+        FLogicPhase := False;
+      end;
+    end;
+    if (Width <> FWidth) or (FHeight <> Height) then
+    begin
+      FWidth := Width;
+      FHeight := Height;
+      Resize;
+    end;
+    Render;
+  finally
+    Unlock;
   end;
-  FLogicPhase := False;
-  if (Width <> FWidth) or (FHeight <> Height) then
-  begin
-    FWidth := Width;
-    FHeight := Height;
-    Resize;
-  end;
-  Render;
 end;
 
 procedure TScene.Logic;
@@ -398,6 +563,11 @@ end;
 function TScene.StepInterval: Double;
 begin
   Result := 0;
+end;
+
+function TScene.FrameDue: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TScene.Step(DeltaTime: Double);
@@ -421,7 +591,7 @@ end;
 
 function TScene.GetTime: Double;
 begin
-  if FLogicPhase then
+  if FLogicPhase and (FLogicThreadId = GetCurrentThreadId) then
     Result := FLogicTime
   else
     Result := FTime;

@@ -8,5 +8,6 @@ The Codebot.Render.Widgets.Themes unit holds the themes that draw widgets on a c
 | TExperienceTheme | Windows XP. |
 | TVistaTheme | Windows 7. |
 | TCupertinoTheme | macOS. |
+| TCasinoDecoTheme | An art deco casino. It also needs the Acme_regular.ttf font. |
 
 TCanvasTheme is the base class of the themes and draws what they share, and TDesktopTheme holds what the desktop styled themes share. Neither is a theme on its own.

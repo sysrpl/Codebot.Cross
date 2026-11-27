@@ -1,0 +1,188 @@
+The Codebot.Render.Reflections unit gives you TFloorReflection, a reflection of your scene in a flat floor which is sharp where things touch the floor and blurrier the higher above it they are, and which shows more at a low angle than seen from above. ReflectionLighting is the GLSL the fragment shader of your floor uses to read it.
+
+Create the reflection once, while the render context is current, and give it the program which draws your floor:
+
+```pascal
+FReflection := TFloorReflection.Create;
+FReflection.FloorPoint := Vec3(0, 0, 0);
+FReflection.FloorNormal := Vec3(0, 1, 0);
+FReflection.LightDirection := LightDirection;
+FReflection.Sky := Vec3(0.12, 0.13, 0.16);
+FReflection.AddProgram(FProgram);
+```
+
+Each frame, before drawing the scene, draw everything which should be reflected, but not the floor, with its mirror program, then draw your scene with it bound:
+
+```pascal
+if FReflection.StartRecording(ViewProjection, Eye, Width, Height) then
+begin
+  for each thing but the floor:
+    Mesh.SetProgram(FReflection.MirrorProgram.Handle);
+    FReflection.SetModel(Model);
+    Mesh.Draw;
+  FReflection.StopRecording;
+end;
+FReflection.Bind;
+draw the scene
+FReflection.Unbind;
+```
+
+Pass the perspective projection times view of your camera, the position of the camera, and the size of the screen in pixels. SetModel mirrors each thing in the floor for you. StopRecording restores the frame buffer, viewport, depth testing, winding, and clear color in use before StartRecording.
+
+Your floor's fragment shader includes ReflectionLighting before its uniforms and calls `reflectionAt(normal, toCamera)`, which returns the reflected color in rgb and how much of it shows in a. Mix it over the shaded floor. A reflection is light from around, so the shadows on the floor do not darken it, but ambient occlusion may:
+
+```glsl
+vec4 r = reflectionAt(n, normalize(camera - worldPos));
+shade = mix(shade, r.rgb * occlusionAt(), r.a);
+```
+
+The programs given to AddProgram read the reflection only between Bind and Unbind. Drawn at any other time a is 0. Things other than the floor drawn by the same program would read the reflection too, so give the program a uniform of its own which scales a, 1 for the floor and 0 for everything else.
+
+The mirror program reads positions at attribute location 0, colors at 1, and normals at 2, which suits TLitColorVertexBuffer. Pass other locations to the constructor for other vertex layouts. It lights things simply, with the direction toward the light and a little ambient light, and no shadows or occlusion, as a reflection is seen blended and blurred.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Enabled | True | Turns the reflection off and on. When off nothing is recorded and reflectionAt returns no reflection. |
+| Scale | 0.5 | The size of the map as a part of the width and height of the screen, from 0.25 to 1. |
+| Strength | 0.6 | How much the floor reflects at a grazing angle, from 0 to 1. |
+| FaceOn | 0.1 | How much of Strength the floor reflects seen straight on, from 0 to 1. The reflection rises from this to all of Strength as the angle gets lower. |
+| Spread | 0.15 | How much wider the blur grows for each unit of height above the floor of what is reflected. 0 is a sharp mirror. LeastReflectionSpread and MostReflectionSpread, 0 to 0.5, suit a slider. |
+| Range | 4 | The greatest height above the floor, in the units of the world, the map can tell apart. Higher things are blurred as if at this height. |
+| Fade | 0 | The height above the floor by which a reflection fades away, or 0 for none. LeastReflectionFade and MostReflectionFade, 0 to 10, suit a slider. |
+| Sky | black | The color reflected where nothing is, usually the color the scene is cleared to. |
+| FloorPoint | 0, 0, 0 | A point on the floor. |
+| FloorNormal | 0, 1, 0 | The direction up from the floor. |
+| LightDirection | 0, 1, 0 | The direction toward the light, which lights the things reflected. |
+| Slot | 5 | The texture slot the map is bound to, clear of the slots of TShadowLight and TAmbientOcclusion. |
+
+The width of the blur is worked out in the units of the world, the height of what is reflected times Spread, and turned into pixels by the distance from the camera, so a reflection is as blurred close up as it is far away.
+
+The map holds the reflected color in rgb and the height of what is reflected in alpha, with up to seven levels of blur, each half the width and height of the last, made by the downsample of the dual filter. The floor reads the height from a blurred level, so the blur changes smoothly, and then reads the color from the level which matches the width of the blur. At half size the map takes about 5 MB at 1920 by 1080, made again when the size of the screen changes.
+
+It costs one more drawing of the reflected things, with a simple program, into a map smaller than the screen, a few small passes for the levels of blur, and two lookups for each pixel of the floor. It reflects one flat floor. Anything which sinks into the floor is cut off at the floor in its reflection.
+
+## TFloorCapture, TWallReflection, and TBallReflection
+
+TFloorCapture is a flat floor and what stands on it seen from straight above, which shiny things on or above the floor reflect, such as metal walls and steel balls. TSurfaceReflection is how a kind of shiny thing reflects it, its material, and TWallReflection and TBallReflection are the materials of brushed metal walls and polished steel balls. SurfaceReflectionLighting is the GLSL the fragment shader of those things uses. One capture, drawn once a frame, serves every kind of shiny thing.
+
+Each frame the floor and the things on it are drawn from straight above into a small square map, which holds their color and their height above the floor. A shiny thing follows the ray it reflects down to the floor, stepping through the heights of the map on the way in twelve steps, and stops at the first thing it passes below, found exactly by halving between the last two steps, or else at the floor. A ray landing outside the map reflects the sky. Upright surfaces seen from above reflect rays which go down, so they nearly always land on the floor close by, which is what a real wall shows.
+
+Create the capture and the materials once, while the render context is current, and give them the program which draws the shiny things:
+
+```pascal
+FCapture := TFloorCapture.Create;
+FCapture.FloorPoint := Vec3(0, 0, 0);
+FCapture.FloorNormal := Vec3(0, 1, 0);
+FCapture.HalfSize := 0.51;
+FCapture.LightDirection := LightDirection;
+FCapture.SetSurface(FloorTexture.Handle, FloorTextureMatrix);
+FCapture.AddProgram(FProgram);
+FWalls := TWallReflection.Create;
+FWalls.AddProgram(FProgram);
+FBalls := TBallReflection.Create;
+FBalls.AddProgram(FProgram);
+```
+
+Each frame, give the capture the balls, then draw the floor and everything on it which should be reflected, but not the shiny things or the balls themselves, which would otherwise find themselves in their own reflection:
+
+```pascal
+FCapture.SetBalls(Balls);
+if FCapture.StartRecording then
+begin
+  for each thing but the shiny things and the balls:
+    Mesh.SetProgram(FCapture.CaptureProgram.Handle);
+    FCapture.SetModel(Model, IsFloor);
+    Mesh.Draw;
+  FCapture.StopRecording;
+end;
+FCapture.Bind;
+FProgram.Push;
+for each wall:
+  FWalls.Apply;
+  draw the wall
+for each ball:
+  FBalls.ApplyBall(Index);
+  draw the ball
+FProgram.Pop;
+FCapture.Unbind;
+```
+
+A draw given True to SetModel is colored by the texture given to SetSurface rather than by its vertices, at the place the texture matrix gives for each point in the world, such as an image covering the floor. The capture program reads positions at attribute location 0, colors at 1, and normals at 2, and lights simply with no shadows or highlights.
+
+Your shader includes EnvironmentLighting and then SurfaceReflectionLighting before its uniforms, and calls `surfaceReflectionAt(worldPos, normal, toCamera)`, which returns the reflected color in rgb and how much of it shows in a. Mix it over the color of the surface, tinted by the color of the metal:
+
+```glsl
+vec4 r = surfaceReflectionAt(worldPos, n, v);
+shade = mix(shade, r.rgb * base * occlusionAt(), r.a);
+```
+
+Apply gives the program in use the material of a kind of shiny thing, so walls, balls, and any other kind can share one program, each reflecting in its own way. Call it after the program is pushed and before the thing is drawn. ApplyBall also gives the index of the ball being drawn in the balls given to SetBalls, so it does not see itself.
+
+Balls are given each frame with SetBalls, each its center and radius, up to MostCaptureBalls (4). They are left out of the map, as a ball would find itself there, and a reflected ray is tested against each as a sphere. A ball it meets first is reflected as a plain gray sphere of BallColor, lit by the light, with no reflection of its own. Its edge is blurred like the rest of the reflection, over a width of how far the ray went to reach it times the Spread of the material, so a ball close to the surface is reflected sharply and one farther away softly.
+
+A ray going up, or landing outside the map, reflects the surroundings of a TEnvironmentMap when one is bound, blurred more for a surface which blurs more. Without one it reflects a sky: a blend from Sky at the horizon to Zenith straight up, with a spot of SpotBrightness and SpotPower toward the light.
+
+The options of TFloorCapture:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Enabled | True | Turns the reflections of every shiny thing off and on. When off nothing is recorded and surfaceReflectionAt returns no reflection. |
+| MapSize | 512 | The width and height of the map in texels, from 128 to 2048. |
+| HalfSize | 1 | How far the map reaches from FloorPoint to each side, which should cover the floor with a little to spare. |
+| Range | 4 | The greatest height above the floor the map records. |
+| Sky | black | The color of the sky at the horizon. |
+| Zenith | black | The color of the sky straight up. |
+| SpotBrightness | 2 | How bright the spot in the sky toward the light is. |
+| SpotPower | 200 | The power of that spot, higher for a smaller spot. |
+| BallColor | 0.7, 0.71, 0.74 | The gray of the balls reflected as spheres. |
+| FloorPoint | 0, 0, 0 | The middle of the floor, which the map is centered on. |
+| FloorNormal | 0, 1, 0 | The direction up from the floor. |
+| LightDirection | 0, 1, 0 | The direction toward the light, which lights what is drawn into the map and the balls reflected. |
+| Slot | 7 | The texture slot the map is bound to. |
+
+The options of TSurfaceReflection, and their defaults for each kind:
+
+| Option | Surface | Wall | Ball | Description |
+| --- | --- | --- | --- | --- |
+| Strength | 0.5 | 0.8 | 0.9 | How much the surface reflects at a grazing angle, from 0 to 1. |
+| FaceOn | 0.2 | 0.6 | 0.85 | How much of Strength it reflects seen straight on. Metal reflects much even straight on. |
+| Spread | 0.1 | 0.1 | 0.02 | How much wider the blur grows for each unit a reflected ray goes. 0 is a sharp mirror. |
+
+It costs one small drawing of the floor and the things on it into the map, a few small passes for its levels of blur, and up to eighteen lookups for each pixel of a shiny thing: twelve steps along the ray, five halvings to find the edge of what it meets, and the color. One map serves every shiny thing. The map sees things from above, so a surface reflecting the side of a thing shows the colors of its top stretched down.
+
+## TEnvironmentMap
+
+TEnvironmentMap is the surroundings of a scene, a light probe image of all that is seen from one point, in the angular map layout used by Paul Debevec's light probes: a circle whose middle looks straight ahead along -z and whose edge looks straight behind, with up at the top. EnvironmentLighting is the GLSL which reads it, with `environmentAt(direction, lod)`.
+
+Load the probe as a texture with mipmaps, and give it and the programs which read it to the map:
+
+```pascal
+FProbe := TTexture.Create;
+FProbe.LoadFromAsset('kitchen_probe.png');
+FProbe.MagFilter := tfLinear;
+FProbe.MinFilter := tfLinear;
+FProbe.GenerateMipmaps;
+FEnvironment := TEnvironmentMap.Create;
+FEnvironment.SetTexture(FProbe.Handle);
+FEnvironment.AddProgram(FProgram);
+FFloorReflection.Environment := FEnvironment;
+```
+
+Each frame, after clearing the screen, draw the surroundings behind everything, then draw the scene with the map bound:
+
+```pascal
+FEnvironment.DrawBackground(ViewProjection);
+FEnvironment.Bind;
+draw the scene
+FEnvironment.Unbind;
+```
+
+DrawBackground finds the direction of each pixel from the inverse of the projection times view, and neither tests nor writes depth. Given a projection times view times a mirror it draws the surroundings mirrored, which is how a TFloorReflection given the map as its Environment reflects them where no shape is.
+
+A shader including SurfaceReflectionLighting must include EnvironmentLighting before it. Rays reflected up off walls and balls then read the surroundings, blurred more for a surface whose reflections blur more, in place of the sky gradient. The surroundings can also tint the ambient light of every surface, read in the direction the surface faces from a level of the map blurred to a few texels, as joltdrop does by EnvironmentLight.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Enabled | True | Turns the surroundings off and on. When off nothing is drawn by DrawBackground and environmentOn is false. |
+| Brightness | 1 | How bright the surroundings are, as the background and in reflections. |
+| Slot | 8 | The texture slot the map is bound to. |

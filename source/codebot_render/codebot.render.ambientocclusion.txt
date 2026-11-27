@@ -1,0 +1,53 @@
+The Codebot.Render.AmbientOcclusion unit gives you TAmbientOcclusion, screen space ambient occlusion which darkens the ambient light where a point is hemmed in by nearby surfaces: where a thing rests on the floor, where two things touch, inside holes, and in creases. It is worked out from the depths and normals of what the camera sees, so it needs nothing from your meshes and costs the same however many things are in the scene. AmbientOcclusionLighting is the GLSL your fragment shaders use to read it.
+
+Create the occlusion once, while the render context is current, and give it each program which reads it:
+
+```pascal
+FOcclusion := TAmbientOcclusion.Create;
+FOcclusion.Radius := 0.6;
+FOcclusion.AddProgram(FProgram);
+```
+
+Each frame, before drawing the scene, draw everything which blocks or is blocked, the floor included, with its normal program, then draw your scene with it bound:
+
+```pascal
+if FOcclusion.StartRecording(ViewProjection, Width, Height) then
+begin
+  for each thing:
+    Mesh.SetProgram(FOcclusion.NormalProgram.Handle);
+    FOcclusion.SetModel(Model);
+    Mesh.Draw;
+  FOcclusion.StopRecording;
+end;
+FOcclusion.Bind;
+draw the scene
+FOcclusion.Unbind;
+```
+
+Pass the perspective projection times view of your camera and the size of the screen in pixels. How large things look and how far the far plane is are found from the matrix, so the units of your world may be anything, meters, millimeters, or pixels, and the view may be scaled. StopRecording restores the frame buffer, viewport, depth testing, and clear color in use before StartRecording.
+
+The programs given to AddProgram read the occlusion only between Bind and Unbind. Drawn at any other time, such as a single thing into a texture, occlusionAt returns 1.
+
+Your fragment shader includes AmbientOcclusionLighting before its uniforms and calls `occlusionAt()`, which returns 1 where a point is open and 0 where it is fully blocked, or 1 when the occlusion is off. Darken ambient light only, as shadows already take away direct light:
+
+```glsl
+float ao = occlusionAt();
+vec3 color = base * (0.3 * ao + 0.7 * diffuse * lit) + specular * lit;
+```
+
+The normal program reads positions at attribute location 0 and normals at the location given to the constructor, 2 by default, which suits TLitColorVertexBuffer. Pass 1 for TSkinVertexBuffer. Anything which changes its shape in a vertex shader is drawn unchanged by the normal program.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Enabled | True | Turns the occlusion off and on. When off nothing is recorded and occlusionAt returns 1. |
+| Radius | 0.6 | How far from a point, in the units of the world, it looks for what blocks it, any size above zero. Small gives tight dark lines where things touch, large a broad dimming under and between things. Keep it about the size of the gaps which should darken. LeastOcclusionRadius and MostOcclusionRadius, 0.1 to 2, suit a slider for things about one unit in size. |
+| Strength | 1 | How dark it gets, from 0 to 3. It means the same at any radius. |
+| HalfSize | True | Every map half the width and height of the screen, a quarter of the memory and time, and a little softer around the edges of things. |
+| Smooth | True | occlusionAt blends the four nearest pixels of the map at the same distance from the camera, or reads the one pixel under each pixel when False. Keep it on at half size. |
+| Slot | 4 | The texture slot the map is bound to, clear of the slots of TShadowLight. |
+
+The maps are a depth map, a normal map, and two occlusion maps, about 16 bytes a pixel at full size: 33 MB at 1920 by 1080, or a quarter of that at half size. They are made again when the size of the screen changes.
+
+The occlusion is Scalable Ambient Obscurance. Each pixel samples 11 pixels around it on a spiral reaching Radius, turned by an angle which differs for each pixel, and each sample blocks more the closer it is and the more it is above the surface. Every point is placed from the middle of its own pixel of the depth map, so flat surfaces never darken themselves, and samples less than about 11 degrees above the surface are left out, so round shapes made of flat facets with smooth normals do not darken themselves in stripes. The noise of the spiral is then blurred across and down, leaving out samples at a different distance from the camera, so the occlusion of a thing does not spread onto what is behind it.
+
+It only knows what is on the screen. Something hidden behind a thing, or off the edge of the screen, does not darken what is in front of it, so the occlusion changes a little as the camera moves, as it does with any screen space occlusion. Very close to the camera its samples spread thin and it is a little noisier.

@@ -1,0 +1,425 @@
+Ambient occlusion
+=================
+
+How ambient occlusion is added to an OpenGL scene drawn with the Codebot
+render packages: how it is made, why each part is the way it is, the
+mistakes to avoid, and what to keep in mind when using it in a scene.
+
+TAmbientOcclusion of Codebot.Render.AmbientOcclusion, in the codebot_render
+package, does all of this. Its unit doc, codebot.render.ambientocclusion.txt,
+is the short guide to using it. This file explains how it works and how to
+fit it to a scene.
+
+
+What it is
+----------
+
+Ambient occlusion darkens the light which comes from all around, the ambient
+light, where a point is hemmed in by nearby surfaces: where a thing rests on
+the floor, where two things touch, inside holes, and in creases and corners.
+It grounds things on the surfaces they rest on and shows where they meet.
+
+The method is Scalable Ambient Obscurance (SAO), by McGuire, Mara, and
+Luebke, from High Performance Graphics 2012. It works in screen space, from
+the depths and normals of what the camera sees, so:
+
+  - It needs nothing from the meshes. Every shape, holes and all, is handled
+    the same way, with no proxies to fit.
+  - Its cost depends on the number of pixels, not the number of things in
+    the scene.
+  - It only knows what is on the screen. See Limits below.
+
+Other methods and when they suit better:
+
+  Blob shadows        Darken the floor under each thing. Cheap, but only
+                      against the floor, never between things.
+  Analytic proxies    Each thing stands in as spheres or capsules and the
+                      shader sums how much they block. Stable and cheap for
+                      a few round things, poor for boxes, rings, and gears,
+                      and the cost grows with the number of things.
+  Baked maps          Occlusion painted into a texture of each mesh ahead of
+                      time. Shows the creases of one mesh well, but nothing
+                      between things. It goes well with screen space
+                      occlusion, each multiplying the ambient light.
+  Classic SSAO        A hemisphere of samples. Noisier with more halos than
+                      SAO for the same work.
+  HBAO, GTAO          Better quality, much more cost and code.
+
+
+Using the class
+---------------
+
+Create it once while the render context is current, with the attribute
+location of the normals of the meshes it will draw, and give it each program
+which shades the scene:
+
+  Occlusion := TAmbientOcclusion.Create(NormalLocation);
+  Occlusion.AddProgram(Prog);
+
+The normal program reads positions at location 0 and normals at
+NormalLocation: 2 for TLitColorVertexBuffer, the default, and 1 for
+TSkinVertexBuffer.
+
+Each frame, after any shadow map is recorded and before the scene is drawn:
+
+  if Occlusion.StartRecording(ViewProjection, Width, Height) then
+  begin
+    for each thing:
+      Mesh.SetProgram(Occlusion.NormalProgram.Handle);
+      Occlusion.SetModel(Model);
+      Mesh.Draw;
+    Occlusion.StopRecording;
+  end;
+  Occlusion.Bind;
+  draw the scene
+  Occlusion.Unbind;
+
+StartRecording returns False when the occlusion is off. StopRecording works
+out and blurs the occlusion, and restores the frame buffer, viewport, depth
+testing, and clear color in use before StartRecording.
+
+Each shading program includes AmbientOcclusionLighting before its uniforms
+and calls occlusionAt(). Its occlusion is on only between Bind and Unbind,
+so the same program drawing at any other time, such as one thing alone into
+a texture, gets 1 and is not darkened by the occlusion of the screen.
+
+
+The passes
+----------
+
+Each frame, three steps run before the scene is drawn to the screen.
+
+  1. Normal pass
+
+     A simple program draws everything which should block or be blocked,
+     the floor included, from the camera into a frame buffer with two
+     textures at the size of the maps:
+
+       depth   GL_DEPTH_COMPONENT24, read pixel by pixel (GL_NEAREST)
+       normal  GL_RGBA8, the world space normal of each pixel stored as
+               normal * 0.5 + 0.5, cleared to straight up
+
+     Its vertex shader passes mat3(model) * normal, and its fragment shader
+     writes normalize(normal) * 0.5 + 0.5. The normals are the smooth normals
+     of the meshes, which is better than working them out from the depths:
+     those would be the flat normals of the facets, and round shapes would
+     show their facets in the occlusion.
+
+  2. Occlusion pass
+
+     Two triangles cover the maps, and the occlusion program works out for
+     each pixel how much it is blocked, writing it into the first of two
+     GL_RGBA8 textures the size of the maps. It is given the inverse of the
+     camera's projection times view, the w of the far plane, projScale, the
+     radius, the strength, and the size of the maps. All of these come from
+     the projection times view matrix itself, so the units of the world may
+     be anything, meters, millimeters, or pixels, and the view may be scaled.
+
+       - The depth of the pixel is read with texelFetch. A depth of 1 is the
+         background, which is left unblocked.
+       - The point of the pixel in the world is found by turning the middle
+         of the pixel and its depth back through the inverse projection and
+         view, h = inverse * (ndc, 1), point = h.xyz / h.w, and its normal is
+         read from the normal map.
+       - The distance z from the camera is the w of its clip space, which is
+         1 / h.w, and the radius in world units becomes a radius in pixels,
+
+           reach = projScale * radius / z
+
+         where projScale is the number of pixels one unit covers at a
+         distance of one unit: half the height of the map times the length
+         of the first three numbers of the second row of the projection
+         times view, the y scale of the projection times any scale of the
+         view. For a plain view that is the height over
+         2 tan(vertical field of view / 2). With a reach under 2 pixels
+         nothing is sampled.
+       - The w of the far plane, which the distance packed for the blur is
+         divided by, is 1 / h.w of the middle of the far plane, (0, 0, 1).
+       - 11 samples are taken on a spiral of 7 turns out to that reach, each
+         rounded to a whole pixel, and the whole spiral is turned by an angle
+         which differs for each pixel.
+       - Each sample is turned into a point in the world the same way, and
+         blocks by
+
+           v     = sample - point
+           e     = max(radius^2 - |v|^2, 0)
+           above = dot(v, normal) - 0.2 * |v| - radius / 60
+           sum  += e^3 * max(above / (radius^2 / 36 + |v|^2), 0)
+
+         so a sample blocks more the closer it is and the higher it is above
+         the surface, and not at all beyond the radius.
+       - The occlusion is
+
+           ao = max(0, 1 - sum * strength / radius^6 * 5 / samples)
+
+         where 1 is fully open and 0 fully blocked.
+       - It is written to red, and z over the far plane is packed into green
+         and blue, as two 8 bit parts, for the blur:
+
+           t = floor(key * 256), green = t / 256, blue = key * 256 - t
+           key = green * 256 / 257 + blue / 257
+
+  3. Blur
+
+     The spiral turned for each pixel leaves noise, which a blur program
+     smooths in two passes, across into the second texture and then down
+     back into the first. Each pass takes 9 taps two pixels apart with the
+     Gaussian weights 0.153170, 0.144893, 0.122649, 0.092902, and 0.062970,
+     each plus 0.3, and leaves out taps whose packed distance differs from
+     the middle one, by multiplying each weight by
+     max(0, 1 - 2000 * difference). So occlusion does not spread from a thing
+     onto what is far behind it.
+
+Then occlusionAt in the program which shades the scene reads the blurred
+occlusion. With smoothing on it blends the four nearest pixels of the
+occlusion map, each weighted by how near it is, as bilinear filtering would,
+and by how close its distance from the camera, unpacked from green and blue,
+is to that of the pixel being shaded, 1 / gl_FragCoord.w:
+
+  w = bilinear weight / (0.001 + |z sample - z pixel| / z pixel)
+
+so the occlusion of a thing does not spread onto what is behind it, which
+matters most when the maps are smaller than the screen. With smoothing off
+it reads the one pixel of the map under the pixel being shaded.
+
+The map is bound to its own texture slot, 4 by default, apart from the
+slots of a shadow light. The occlusion and blur passes bind their inputs
+only while they run, so they can use any slots.
+
+
+Shading with it
+---------------
+
+Multiply only the ambient part of the light by the occlusion. Shadows
+already take away the light of the lamp, so darkening that as well would
+darken shadowed contact twice:
+
+  shade = color * (ambient * ao + diffuse * lit) + specular * lit
+
+Surfaces shaded another way need the same care:
+
+  - A surface which is only darkened where a shadow falls, such as a
+    printed board or a table top with no light of its own, darkens by the
+    darker of the two, so a shadowed contact is not darkened twice:
+
+      color = base * (1 - darkness * (1 - min(lit, ao)))
+
+  - A surface lit by an image of its surroundings, such as metal reflecting
+    a probe, darkens the light from around it, not its highlights.
+  - A mesh with baked occlusion multiplies both, the baked occlusion for its
+    own creases and the screen space occlusion for what is near it.
+
+
+Settings
+--------
+
+  Enabled            On at first. When off, all three passes are skipped
+                     and occlusionAt returns 1.
+  Radius             How far from a point it looks for what blocks it, in
+                     world units, any size above zero. Small gives tight
+                     dark lines where things touch, large gives a broad
+                     dimming under and between things. Keep it about the
+                     size of the gaps which should darken, about the size
+                     of the smaller things in the scene; much larger and
+                     everything near anything turns gray. For things about
+                     a meter in size, 0.1 to 2 meters, 0.6 to start, works.
+  Strength           How dark it gets, 0 to 3, 1 to start. It is divided by
+                     the radius to the sixth, so it means the same at any
+                     radius.
+  HalfSize           On at first. Every map half the width and height of
+                     the screen, the normal pass included. A quarter of the
+                     memory and of the time of the full screen passes, and a
+                     little softer around the edges of things.
+  Smooth             On at first. Blend the occlusion from its four nearest
+                     pixels at the same distance, as above, or read the one
+                     pixel under each pixel. Keep it on at half size.
+  Slot               The texture slot of the map, 4 at first.
+
+Half size with smoothing looks as good as full size in practice, for a
+quarter of the cost, and is the default.
+
+A switch which draws only the occlusion in gray, white open and dark
+blocked, is the way to see what it is doing while tuning a scene: a shading
+program can set its color to vec3(occlusionAt()) when a uniform asks it to.
+
+Fixed in the shader, as they only matter for tuning:
+
+  samples 11, turns 7      More samples are smoother and cost more
+  bias radius / 60         Keeps a surface from blocking itself through
+                           small errors of depth. It and the small number
+                           which keeps a sample from dividing by zero,
+                           radius^2 / 36, are parts of the radius, so they
+                           suit any units. At a radius of 0.6 both are 0.01.
+  angleBias 0.2            Samples less than about 11 degrees above the
+                           surface block nothing (see Faceted shapes)
+  blur 9 taps, 2 apart     With edge sharpness 2000 against z over the far
+                           plane
+
+
+Fitting it to a scene
+---------------------
+
+  Units and zoom
+      The radius is in the units of the world the model matrices place
+      things in. When the world is scaled, as when a view zooms by scaling
+      the model of a board, the radius must be scaled with it, or occlusion
+      grows and shrinks on the things as the view zooms. Keep the radius in
+      the units of the things, such as millimeters on a board, and multiply
+      it each frame by the scale of their model, the length of its first
+      column.
+
+  Meshes without normals
+      A mesh with no normal attribute, such as a flat table of positions
+      only, reads the current value of the attribute instead, (0, 0, 0)
+      unless set, which makes no normal at all. Give it one with
+      glVertexAttrib3f(NormalLocation, x, y, z) before drawing it with the
+      normal program, such as (0, 0, 1) for a table whose model turns z up.
+
+  Meshes changed in a vertex shader
+      The normal program places each vertex by its model only. A mesh bent
+      or moved in its own vertex shader, such as a card bending as it is
+      turned over, is drawn unbent into the normal pass. Its occlusion is
+      then worked out for where it would be unbent. It is right again as
+      soon as the mesh comes to rest; for things which bend only while they
+      move this is rarely seen.
+
+  Drawing into textures
+      The maps are the size of what is drawn into, read from the viewport or
+      given to StartRecording. A scene also drawn into a texture of another
+      size, such as a small picture in a dialog, would make the maps again
+      at each size every frame. Turn the occlusion off around such a
+      drawing, and back on after it, or give it an occlusion of its own.
+
+  Things drawn alone
+      A program given to AddProgram reads the occlusion only between Bind
+      and Unbind, so one thing drawn alone, such as a piece in a list or a
+      card over everything, is not darkened by the occlusion of the screen
+      behind it.
+
+  Culling
+      Draw the normal pass with the same culling as the screen. With culling
+      off, thin one sided things, such as cards, are in the normal pass as
+      they are seen.
+
+
+Mistakes to avoid
+-----------------
+
+Each of these looked right in the code and was wrong on the screen.
+
+  Integers cast to Float
+      Float(W) of an Integer W compiles in Free Pascal and keeps the bits of
+      the integer rather than its value, as Float is Single, the same size.
+      The sizes of the screen and of the maps reach the shaders as about
+      1e-42, every sample falls off the screen, and the occlusion does
+      nothing. Assign integers to Float variables before passing them to
+      Ctx.SetUniform. Float(500) of an integer constant, such as a far plane,
+      does the same.
+
+  Maps smaller than the screen
+      Working out the occlusion at half the size of the screen from depths
+      at full size puts the middle of each of its pixels on the corner of
+      four pixels of the depth map, so a point is placed at the corner with
+      the depth of one of the four, off its own surface. Flat faces and
+      floors then block themselves in bands, and which of the four is read
+      changes as the camera moves by less than a pixel, so the bands crawl.
+      Read depths with texelFetch and place every point from the middle of
+      the pixel its depth came from, and to work at half size draw the
+      normal pass at half size too, so each pixel of the occlusion is
+      exactly one pixel of the depth map.
+
+  The turn of each pixel
+      SAO turns the spiral of each pixel by (3x ^ y + xy) * 10 radians,
+      which reaches millions. The cosine and sine of such an angle are rough
+      on graphics cards, so the samples bunch to some sides: occlusion shows
+      on one side of a thing only, and moves as the thing moves over the
+      screen. Use interleaved gradient noise,
+
+        2 pi * fract(52.9829189 * fract(0.06711056 x + 0.00583715 y))
+
+      which stays within one turn and spreads evenly.
+
+  Faceted shapes
+      Round shapes are flat facets with smooth normals, which lean up to
+      half a facet, 7.5 degrees with 24 slices, from the facet itself. Other
+      points of the same facet then seem a little above the surface, and a
+      round shape darkens itself in stripes. The angle bias leaves out
+      samples less than about 11 degrees above the surface. Shapes with fewer
+      facets need a larger angle bias.
+
+  Units fixed in the shader
+      A bias and an epsilon of 0.01 suit a world in meters, but are a
+      hundredth of a millimeter in a world of millimeters and a hundredth of
+      a pixel in a world of pixels. Both are parts of the radius instead.
+      In the same way the field of view and near and far planes of a camera
+      are not enough when the view is scaled after the projection, so
+      everything is found from the projection times view matrix.
+
+
+Limits
+------
+
+It is screen space, so it only knows what the camera sees:
+
+  - Nothing hidden blocks. The floor behind a thing, or a thing behind
+    another, does not darken what is in front of it, and something off the
+    edge of the screen does not darken what is on it. Occlusion near the
+    edges of the screen and behind things is lighter than it should be.
+  - So it changes a little with the point of view. As the camera moves, a
+    thing coming into view behind another starts to darken it. This is
+    expected of screen space occlusion and is not a fault.
+  - Between a near thing and something far behind it, the blur keeps them
+    apart, but a thin rim can show where the near thing's samples land on
+    the far surface within the radius.
+  - Very close to the camera the reach in pixels grows large, and the
+    samples spread thin, so close up it is noisier, or blotchy after the
+    blur.
+  - It still shows a little noise when the strength is high.
+
+What it does not do:
+
+  - It only darkens ambient light. Faces lit straight by a lamp show it
+    weakly, in proportion to how much of their light is ambient. Contact in
+    shadow shows it most.
+  - It does not color light bounced between things.
+
+
+Cost
+----
+
+Each frame with it on:
+
+  - One more drawing of everything into the depth and normal maps, with a
+    simple program.
+  - One full screen pass of 11 samples, each a texelFetch and a matrix
+    multiply, plus the middle pixel and its normal.
+  - Two full screen blur passes of 9 taps each.
+  - Memory for a depth map, a normal map, and two occlusion maps, made again
+    when the size changes: about 16 bytes a pixel, 33 MB at 1920 by 1080 at
+    full size, or a quarter of that, about 8 MB, at half size.
+
+At half size on a desktop card it is small. On the Raspberry Pi it may still
+be too slow, and should be left off there or made cheaper, with fewer
+samples.
+
+
+Checklist for a scene
+---------------------
+
+  - Create the occlusion with the attribute location of the normals of the
+    meshes, and give AddProgram every program which shades the scene.
+  - Draw everything which should block or be blocked into the normal pass,
+    the floor included, with the same projection, view, and culling as the
+    screen. Give meshes without normals a normal with glVertexAttrib3f.
+  - Give StartRecording the same perspective projection times view as the
+    screen. The far plane, how large things look, and the distance of each
+    pixel all come from it.
+  - Choose the radius by the size of the gaps which should darken, and
+    scale it with the world when the view zooms by scaling the world.
+  - Use it on the ambient light only, and never darken a surface twice where
+    a shadow already darkens it.
+  - Draw the scene between Bind and Unbind, after any shadow light is bound.
+  - Turn it off around drawings into textures of another size.
+  - Keep every map the same size, the size of the screen or half of it, so
+    each pixel of the occlusion is one pixel of the depth map.
+  - Build it, and free it, while the render context is current.

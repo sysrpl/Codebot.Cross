@@ -640,34 +640,12 @@ begin
 end;
 
 function Base64Decode(const S: string): TBuffer;
-
-  procedure Zero(var Sextext, Index: LongInt); inline;
-  begin
-    Sextext := 0;
-    Inc(Index);
-  end;
-
-  function Search(var Sextext, Index: LongInt): Boolean; inline;
-  var
-    C: Char;
-    I: Integer;
-  begin
-    Sextext := 0;
-    C := S[Index];
-    Inc(Index);
-    for I := 0 to 63 do
-      if C = Base64[I] then
-      begin
-        Sextext := I;
-        Exit(True);
-      end;
-    Result := False;
-  end;
-
 var
+  Lookup: array[Char] of ShortInt;
   Buffer: TBuffer;
   Output: PByte;
-  InLen, OutLen, A, B, C, D, E, I, J: LongInt;
+  Input: PChar;
+  InLen, OutLen, E, I, J, K, V: LongInt;
 begin
   Result := TBuffer.Create(0);
   InLen := Length(S);
@@ -680,22 +658,28 @@ begin
     Dec(OutLen);
   if OutLen < 1 then
     Exit;
+  { A lookup table maps each character to its sextet, with -1 marking
+    characters which are not part of base64 }
+  FillChar(Lookup, SizeOf(Lookup), $FF);
+  for I := 0 to 63 do
+    Lookup[Base64[I]] := I;
+  Lookup['='] := 0;
   Buffer := TBuffer.Create(OutLen);
   Output := Buffer.Data;
-  A := 0;
-  B := 0;
-  C := 0;
-  D := 0;
+  Input := PChar(S);
+  I := 0;
   J := 0;
-  I := 1;
-  Inc(InLen);
   while I < InLen do
   begin
-    if S[I] = '=' then Zero(A, I) else if not Search(A, I) then Exit;
-    if S[I] = '=' then Zero(B, I) else if not Search(B, I) then Exit;
-    if S[I] = '=' then Zero(C, I) else if not Search(C, I) then Exit;
-    if S[I] = '=' then Zero(D, I) else if not Search(D, I) then Exit;
-    E := A shl 18 + B shl 12 + C shl 6 + D;
+    E := 0;
+    for K := 0 to 3 do
+    begin
+      V := Lookup[Input[I + K]];
+      if V < 0 then
+        Exit;
+      E := E shl 6 or V;
+    end;
+    Inc(I, 4);
     if J >= OutLen then Break;
     Output[J] := E shr 16 and $FF;
     Inc(J);

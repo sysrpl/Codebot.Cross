@@ -357,7 +357,7 @@ type
     { Scale to unit length }
     procedure Normalize;
     case Integer of
-      0: (W, X, Y, Z: Float);
+      0: (X, Y, Z, W: Float);
       1: (Q: array[0..3] of Float);
   end;
   {doc ignore}
@@ -473,7 +473,7 @@ const
     (0, 0, 1, 0),
     (0, 0, 0, 1)));
   { A quaternion with no rotation }
-  StockQuaternion: TQuaternion = (W: 1; X: 0; Y: 0; Z: 0);
+  StockQuaternion: TQuaternion = (X: 0; Y: 0; Z: 0; W: 1);
 
 { The rotation order used when none is given }
 var
@@ -487,6 +487,20 @@ var
   cut into triangles, though they may overlap. }
 function Triangulate(Points: PVec2; Count: Integer): TVec2Array; overload;
 function Triangulate(const Points: TVec2Array): TVec2Array; overload;
+
+{ PolygonArea returns the area enclosed by a polygon. The points are the
+  corners of the polygon in order, wound either way, and the last is joined to
+  the first. The area of a polygon whose edges cross is the area its loops
+  wind around one way less the area they wind around the other. }
+function PolygonArea(Points: PVec2; Count: Integer): Float; overload;
+function PolygonArea(const Points: TVec2Array): Float; overload;
+
+{ PointInPolygon returns true if a point lies inside a polygon. The points are
+  the corners of the polygon in order, wound either way, and the last is joined
+  to the first. Where the edges of a polygon cross, the places covered an even
+  number of times are taken to be outside. }
+function PointInPolygon(const P: TVec2; Points: PVec2; Count: Integer): Boolean; overload;
+function PointInPolygon(const P: TVec2; const Points: TVec2Array): Boolean; overload;
 
 implementation
 
@@ -1581,16 +1595,16 @@ begin
   Result.M[2, 2] := -SX - SY + SZ + SW;
   S := A.X * A.Y;
   T := A.Z * A.W;
-  Result.M[1, 0] := 2 * (S + T);
-  Result.M[0, 1] := 2 * (S - T);
+  Result.M[1, 0] := 2 * (S - T);
+  Result.M[0, 1] := 2 * (S + T);
   S := A.X * A.Z;
   T := A.Y * A.W;
-  Result.M[2, 0] := 2 * (S - T);
-  Result.M[0, 2] := 2 * (S + T);
+  Result.M[2, 0] := 2 * (S + T);
+  Result.M[0, 2] := 2 * (S - T);
   S := A.Y * A.Z;
   T := A.X * A.W;
-  Result.M[2, 1] := 2 * (S + T);
-  Result.M[1, 2] := 2 * (S - T);
+  Result.M[2, 1] := 2 * (S - T);
+  Result.M[1, 2] := 2 * (S + T);
 end;
 
 class operator TQuaternion.Implicit(const A: TMatrix4x4): TQuaternion;
@@ -1604,9 +1618,9 @@ begin
   begin
     S := 0.5 / Sqrt(T);
     Result.W := 0.25 / S;
-    Result.X := (A.M[2, 1] - A.M[1, 2]) * S;
-    Result.Y := (A.M[0, 2] - A.M[2, 0]) * S;
-    Result.Z := (A.M[1, 0] - A.M[0, 1]) * S;
+    Result.X := (A.M[1, 2] - A.M[2, 1]) * S;
+    Result.Y := (A.M[2, 0] - A.M[0, 2]) * S;
+    Result.Z := (A.M[0, 1] - A.M[1, 0]) * S;
   end
   else if (A.M[0, 0] > A.M[1, 1]) and (A.M[0, 0] > A.M[2, 2]) then
   begin
@@ -1619,7 +1633,7 @@ begin
   else if A.M[1, 1] > A.M[2, 2] then
   begin
     S := 2 * Sqrt(1.0 + A.M[1, 1] - A.M[0, 0] - A.M[2, 2]);
-    Result.W := (A.M[0, 2] - A.M[2, 0]) / S;
+    Result.W := (A.M[2, 0] - A.M[0, 2]) / S;
     Result.X := (A.M[0, 1] + A.M[1, 0]) / S;
     Result.Y := 0.25 * S;
     Result.Z := (A.M[1, 2] + A.M[2, 1]) / S;
@@ -2018,6 +2032,67 @@ begin
     Result := nil
   else
     Result := Triangulate(@Points[0], Length(Points));
+end;
+
+function PolygonArea(Points: PVec2; Count: Integer): Float;
+var
+  Prior: PVec2;
+  Sum: Double;
+  I: Integer;
+begin
+  if (Points = nil) or (Count < 3) then
+    Exit(0);
+  { Start with the edge which joins the last point to the first }
+  Prior := Points;
+  Inc(Prior, Count - 1);
+  Sum := 0;
+  for I := 0 to Count - 1 do
+  begin
+    Sum := Sum + Prior.X * Points.Y - Points.X * Prior.Y;
+    Prior := Points;
+    Inc(Points);
+  end;
+  Result := Abs(Sum) / 2;
+end;
+
+function PolygonArea(const Points: TVec2Array): Float;
+begin
+  if Length(Points) < 3 then
+    Result := 0
+  else
+    Result := PolygonArea(@Points[0], Length(Points));
+end;
+
+function PointInPolygon(const P: TVec2; Points: PVec2; Count: Integer): Boolean;
+var
+  Prior: PVec2;
+  I: Integer;
+begin
+  Result := False;
+  if (Points = nil) or (Count < 3) then
+    Exit;
+  { Count the edges crossed by a ray cast from the point to the right, flipping
+    the result for each one, starting with the edge from the last point }
+  Prior := Points;
+  Inc(Prior, Count - 1);
+  for I := 0 to Count - 1 do
+  begin
+    if ((Points.Y <= P.Y) and (P.Y < Prior.Y)) or
+      ((Prior.Y <= P.Y) and (P.Y < Points.Y)) then
+      if P.X < (Prior.X - Points.X) * (P.Y - Points.Y) /
+        (Prior.Y - Points.Y) + Points.X then
+        Result := not Result;
+    Prior := Points;
+    Inc(Points);
+  end;
+end;
+
+function PointInPolygon(const P: TVec2; const Points: TVec2Array): Boolean;
+begin
+  if Length(Points) < 3 then
+    Result := False
+  else
+    Result := PointInPolygon(P, @Points[0], Length(Points));
 end;
 
 end.

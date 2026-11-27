@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="6">
+    <Name Value="codebot_scripting"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+      <Other>
+        <CompilerMessages>
+          <IgnoredMessages idx6058="True" idx5024="True" idx5023="True"/>
+        </CompilerMessages>
+      </Other>
+    </CompilerOptions>
+    <Files>
+      <Item>
+        <Filename Value="scripting.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.interop.quickjs.pas"/>
+        <UnitName Value="Codebot.Interop.QuickJS"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.javascript.pas"/>
+        <UnitName Value="Codebot.JavaScript"/>
+      </Item>
+      <Item>
+        <Filename Value="codebotscriptingpackage.pas"/>
+        <Type Value="Main Unit"/>
+        <UnitName Value="CodebotScriptingPackage"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="codebot"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+      <LibraryPath Value="libs/$(TargetCPU)-$(TargetOS)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

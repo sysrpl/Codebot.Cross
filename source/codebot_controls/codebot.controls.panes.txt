@@ -1,0 +1,16 @@
+The Codebot.Controls.Panes unit gives you TPaneControl, a control which shows one of several panes below a header of tabs.
+
+| Class | Description |
+| --- | --- |
+| TPaneControl | Shows a header with one tab for each opened pane above the active pane. Buttons at the right of the header scroll the tabs when they do not fit, and close the active pane. |
+| TPaneSheet | A pane of a pane control, which holds other controls. |
+
+Clicking a tab shows its pane, and control tab and control shift tab show the next and prior panes, even while the focus is on a control inside a pane. When the active pane changes and the focus was inside the pane control, the focus moves to the first control of the new pane. The active tab is scrolled into view when it changes.
+
+A pane can be closed, which removes its tab without destroying it, and opened again by setting Opened to True or making it the ActivePane. Closing a pane invokes OnCloseQuery, which can keep it open, and OnClose, which can set the action to caNone to keep it open or to caFree to free it after the current event. When the active pane is closed, the next opened pane is shown. When there is no active pane the close button invokes OnCloseClick.
+
+Images in the tabs come from a TImageStrip linked to Images, chosen by the ImageIndex of each pane. Set BorderStyle to bsNone to remove the line around the control.
+
+At run time AddPane creates a new pane. At design time right click the pane control or one of its panes and choose New Pane, Next Pane, Previous Pane, Move Pane Left, Move Pane Right, or Delete Pane. The tabs and arrows can be clicked in the form designer. When the design time package is installed, the selection moves to the shown pane if it was on the pane which was hidden. Panes are saved in the order of their tabs, and PaneIndex moves a pane to another position.
+
+The glyphs of the buttons are drawn with the Material Design Icons font.

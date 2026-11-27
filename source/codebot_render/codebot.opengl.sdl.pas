@@ -431,12 +431,20 @@ begin
   FMutex.Unlock;
 end;
 
-{ The context is created and released, so it can be made current on any thread }
+{ The context is created and released, so it can be made current on any
+  thread. The functions are loaded again with it, as some video drivers,
+  such as KMS/DRM with no window system, unload the OpenGL library when the
+  hidden window of Init is destroyed and load it again for this window,
+  which leaves the functions found by Init pointing into the library
+  unloaded. Elsewhere the same functions are found again. The context
+  current on the calling thread before is made current again. }
 
 function OpenGLContextCreatePrivate(Window: GLwindow; const Params: TOpenGLParams): IOpenGLContext;
 var
   W: PSDL_Window;
   Context: PSDL_GLContext;
+  PriorWindow: PSDL_Window;
+  PriorContext: PSDL_GLContext;
 begin
   Result := nil;
   if not OpenGLInfoPrivate.IsValid then
@@ -447,10 +455,17 @@ begin
   if W = nil then
     Exit;
   OpenGLSetAttributes(Params);
+  PriorWindow := SDL_GL_GetCurrentWindow;
+  PriorContext := SDL_GL_GetCurrentContext;
   Context := SDL_GL_CreateContext(W);
   if Context = nil then
     Exit;
-  SDL_GL_MakeCurrent(W, nil);
+  if SDL_GL_MakeCurrent(W, Context) = 0 then
+    OpenGLLoadFunctions(@GetProc);
+  if PriorContext <> nil then
+    SDL_GL_MakeCurrent(PriorWindow, PriorContext)
+  else
+    SDL_GL_MakeCurrent(W, nil);
   Result := TOpenGLContext.Create(Context, W);
 end;
 

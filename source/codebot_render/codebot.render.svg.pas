@@ -287,6 +287,9 @@ type
     procedure DrawAt(X, Y, Scale, Angle, Size: Float; Options: TSvgRenderOptions = [renderColor]; PenWidth: Float = 1);
     property DocumentSize: Integer read FDocumentSize;
     property NodeCount: Integer read FNodeCount;
+    { The document read by Parse, whose nodes can be looked at, such as to
+      find where a shape is }
+    property Document: TSvgDocument read FDoc;
     { The view box of the document }
     property ViewBox: TRectF read GetViewBox;
   end;

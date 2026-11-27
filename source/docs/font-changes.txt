@@ -1,0 +1,268 @@
+Font changes
+============
+
+Fonts for each widget in the Codebot.Render.Widgets units: what has been done,
+what was decided, what is only proposed, and what each change means for the
+code.
+
+Nothing here has been built or run.
+
+
+1. How fonts worked before
+--------------------------
+
+  - Each theme holds three fonts: Font for text, Title for window titles, and
+    Glyph for icons. They are declared on TCanvasTheme.
+  - A widget had no font of its own. It inherited its theme, not a font.
+    Computed.Theme uses the theme of the widget, or else that of the nearest
+    parent which has one.
+  - Themes use their Font field directly, and set its size, color, alignment,
+    and layout as they draw. One font object is used by every widget.
+  - TWidget.Resize measures with Main.Theme, while drawing uses Computed.Theme.
+    A widget with a theme of its own is drawn by one theme and measured by
+    another.
+  - FontHeight is worked out once for each theme, and CalcTextHeight takes no
+    widget. Edits, memos, and lists base their rows on these.
+
+A different font on one widget could only be had with a second theme, which
+draws in the new font but is sized by the font of the main theme, or by drawing
+the text in a TPaintBox. TPaintBox remains the way to do it for now.
+
+
+2. What has been done
+---------------------
+
+In codebot.render.widgets.pas:
+
+  - TWidget.CustomFont: IFont, read and write, nil by default. Setting it to
+    another font calls Remeasure.
+  - TWidget.ComputedFont: IFont, public and virtual. It returns the CustomFont
+    of the widget, or that of the nearest parent which has one, or else the
+    DefaultFont of its theme.
+  - TTheme.DefaultFont: IFont, virtual and abstract.
+
+ComputedFont walks the CustomFont fields of the parents rather than calling
+their ComputedFont. This way a font chosen by the override of a parent is not
+passed down to the widgets inside it.
+
+In codebot.render.widgets.themes.pas:
+
+  - TCanvasTheme.DefaultFont returns its Font. TCanvasTheme is the only
+    descendant of this TTheme, so no other class must implement it.
+
+In codebot.render.widgets.txt:
+
+  - A paragraph describes CustomFont and ComputedFont, and says the themes do
+    not use them yet.
+
+What this means now: setting CustomFont does not change how any widget looks or
+what size it is. The themes still draw and measure with their own Font.
+
+The layout is already recalculated when CustomFont is set. SetCustomFont calls
+Remeasure, which calls Resize on the widget and all of its descendants. Resize
+calls Repack, which marks the parents as needing a pack, and the next frame
+packs them. Code which needs the new sizes at once calls Pack itself. The sizes
+will only differ once the themes measure with the font of the widget.
+
+
+3. What was decided
+-------------------
+
+The listener and Remeasure points below are decided. The Font property was
+raised as a question and looks right, but it has not been confirmed, and the
+code does not follow it yet.
+
+  - The widget would get a read only property which themes read:
+
+      protected
+        function GetComputedFont: IFont; virtual;
+      public
+        property Font: IFont read GetComputedFont;
+        property CustomFont: IFont read FCustomFont write SetCustomFont;
+
+    It would replace the public ComputedFont of section 2. Free Pascal lets only the
+    same unit or a descendant use a protected member, and the themes are in
+    another unit and do not descend from TWidget. The public property lets them
+    read the font while descendants override the protected method.
+
+    No descendant of TWidget redeclares Font, so the name is free.
+
+  - Fonts have no listeners. A font does not tell widgets when it changes.
+    TDelegate<T> and TNotifyDelegate of Codebot.System were looked at for this.
+    Themes change fonts all the time as they draw, the writes of Font.Size by
+    the themes could cause repeated measuring, and a font can outlive a widget
+    which forgot to unsubscribe.
+
+  - After changing a font which is already in use, the caller asks for the new
+    sizes with Remeasure, which is already public:
+
+      FTitleFont.Size := 24;
+      FTitleLabel.Remeasure;
+
+    It is called on the widget holding the font, or on a parent shared by all
+    of the widgets holding it.
+
+
+4. Proposed and not yet agreed
+------------------------------
+
+Each of these is a recommendation. None has been done.
+
+4.1 A helper in the themes
+
+Each draw and measure of the text of a widget would start with:
+
+  function TCanvasTheme.PrepareFont(Widget: TWidget): IFont;
+  begin
+    Result := Widget.Font;
+    if Result = FFont then
+      Result.Size := FontSize;
+    Result.Align := fontCenter;
+    Result.Layout := fontMiddle;
+  end;
+
+This solves two problems. The 24 lines of Font.Size := FontSize would otherwise
+overwrite the size of a custom font. And a custom font would otherwise be drawn
+with the alignment and layout the last widget left on it. A custom font keeps
+its own size. The theme sets the color, and any other alignment, after the call.
+
+4.2 Icons
+
+A glyph widget inside a box with a CustomFont must not take that font, or its
+icon becomes the wrong characters. TTheme would gain a virtual GlyphFont, and
+TGlyphButton and TGlyphImage would override GetComputedFont to return it. They
+would ignore CustomFont. The checks for TGlyphImage in DrawCaption go away.
+
+4.3 Window titles
+
+Title stays with the theme. A window draws both a title and other text, and one
+font can not answer for both. CustomFont set on a window applies to what is
+inside it, not to its title. A ComputeTitleFont can be added if it is wanted.
+
+4.4 Color
+
+Themes keep setting the color from the state of the widget, so the color of a
+custom font is ignored. A colored heading would need Colored and TextColor on
+TLabel, as TGlyphButton has Colored and GlyphColor. This can come later.
+
+4.5 Which theme measures
+
+Main.Theme becomes Computed.Theme in Resize and the other places in
+codebot.render.widgets.pas which use it. This only changes widgets with a theme
+of their own, and it should be the first thing looked at if anything looks
+wrong.
+
+4.6 Line height
+
+CalcTextHeight becomes CalcTextHeight(Widget). It returns the stored FontHeight
+for the font of the theme and measures for a custom font. Its callers change
+with it, and so does the offset of wrapped labels in DrawCaption.
+
+4.7 Memos
+
+TMemo keeps the font and its size beside FRowsTheme and compares them in the
+same check, so its rows are made again when either changes.
+
+4.8 Code which reads the font of the theme directly
+
+  - TMarkDownLabel in codebot.render.widgets.custom.pas takes its base name and
+    size from Font instead of T.Font. A FontSize which has been set still comes
+    first. The other reads of T.Font in that unit must be looked at too.
+  - The grid cells in codebot.render.widgets.dialogs.pas use FGrid.Font instead
+    of Theme.Font.
+
+4.9 Hints
+
+No change. RenderHint keeps the Font of the theme, so all hints match and a
+large heading does not get a large hint.
+
+4.10 Releasing a font
+
+A widget now holds a font, so the last reference can go when the widget is
+freed. Whether releasing a font touches the graphics context has not been
+checked. If it does, fonts must be released while the context is current, and
+the docs must say so.
+
+
+5. An alternative which was discussed
+-------------------------------------
+
+The Font property of the theme could read the computed font itself, with the
+theme remembering the widget it is working on:
+
+  function TCanvasTheme.GetFont: IFont;
+  begin
+    if FCurrent <> nil then
+      Result := FCurrent.ComputedFont
+    else
+      Result := FFont;
+  end;
+
+Most lines using Font in the themes would then need no edit. FCurrent would be
+set and put back in Render, RenderHint, CalcTextWidth, and the CalcSize of each
+of the four themes which have one. The result of a theme method would depend on
+what was called before it, and a new method which forgot to set FCurrent would
+silently use the wrong font. This came from a misreading of the question: the
+read only property on the widget in section 3 was what was meant. It remains an
+option, as it needs fewer edits.
+
+
+6. What was checked and is not a problem
+----------------------------------------
+
+  - Text scale. The canvas applies TextScale when it selects a font, so custom
+    fonts scale with the rest.
+  - Sharing with the theme. Canvas.LoadFont returns a clone, so a custom font
+    with the same name as the font of a theme is a separate object.
+  - Keeping a theme of its own. SetTheme on a parent only measures its children
+    again, so it does not replace a theme set on a child.
+  - Speed. The walk up the parents is short, and is a small cost for a few reads
+    of the font for each widget each frame.
+
+
+7. What it means for the code
+-----------------------------
+
+Order of work, if the proposals are taken:
+
+  1. Replace ComputedFont with the Font property and GetComputedFont. Add
+     GlyphFont and the overrides of the glyph widgets.
+  2. Change Main.Theme to Computed.Theme.
+  3. Add PrepareFont, and change CalcSize and the draw methods theme by theme.
+  4. Change CalcTextHeight and the row calculations.
+  5. Change TMemo, TMarkDownLabel, and the dialogs.
+  6. Update the docs, as section 8 says.
+
+Step 3 is the largest. CalcSize is written separately in four themes, and each
+has its own draw methods. The edits are simple, but there are many.
+
+Anything outside the library which reads Theme.Font keeps working and gets the
+font of the theme. Anything which calls CalcTextHeight must pass a widget after
+step 4, and anything which calls ComputedFont must read Font after step 1.
+Anything which implements TTheme must implement DefaultFont now, and GlyphFont
+after step 1.
+
+
+8. What it means for the docs
+-----------------------------
+
+codebot.render.widgets.txt:
+
+  - Change the paragraph on fonts to describe the Font property in place of
+    ComputedFont, when step 1 is done.
+  - Remove the sentence saying the themes do not use it, when step 3 is done.
+  - Add the rules: glyph widgets ignore CustomFont, window titles keep the font
+    of the theme, a custom font keeps its own size, its color comes from the
+    theme, hints use the font of the theme, and Remeasure must be called after
+    changing a font in use.
+
+codebot.render.widgets.themes.txt:
+
+  - Say how a theme finds the font of a widget, when PrepareFont is added.
+
+codebot.render.widgets.custom.txt:
+
+  - It says widgets there take their colors and font from the theme. Change it
+    when TMarkDownLabel follows the font of the widget.
+
+The comments above the changed declarations change with them.

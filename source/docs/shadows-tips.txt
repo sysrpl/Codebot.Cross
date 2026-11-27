@@ -1,0 +1,157 @@
+Shadows tips
+============
+
+Tips for making, measuring, and fixing shadows, to read beside
+shadows-technique.txt. They apply to any scene drawn with a shadow map, and
+to TShadowLight of Codebot.Render.Shadows.
+
+
+Measuring
+---------
+
+1. Vsync makes a small cost look large.
+
+   With vsync on at 60 Hz, every frame must finish within 16.7
+   milliseconds. A frame that runs a little over waits for the next
+   refresh, so a cost of a millisecond or two can show as a drop from 60 to
+   50 frames a second. A drop like that says the frame was already close to
+   its budget, not that the last thing added is expensive. Measure with
+   vsync off when you can, and watch the lowest frame rate over a few
+   seconds as well as the average.
+
+2. Find the slow path before making it faster.
+
+   Making one path of a shader cheaper does nothing if the pixels which
+   cost the most take another path. To find out which pixels pay:
+
+     - Turn all shadows off. If the frame rate comes back, the cost is in
+       the shadows.
+     - Turn soft shadows off. If it comes back, the cost is the soft
+       shadow search.
+     - Make the window smaller. If the cost shrinks with it, it is paid per
+       pixel, and the largest things on the screen are paying it.
+     - Work out which branch the costly pixels take. A lit surface near the
+       camera, covering much of the window, often pays more than every
+       shadow in the scene: with soft shadows, each lit pixel reads the map
+       eight times only to learn that nothing blocks it.
+
+   Give the renderer a switch for shadows and one for soft shadows, with a
+   key or a check box, so these can be tried while the scene runs.
+
+3. Each fault has a look.
+
+     Stripes across a surface, a texel wide    A surface shadowing itself
+                                               (acne). The push by the
+                                               slope is too small, or is
+                                               missing from a filter.
+     Stair steps along every edge              Texels too large on the
+                                               screen. The light's view is
+                                               not cut to what the camera
+                                               can see, or the map is too
+                                               small for the view.
+     Stacked outlines around a soft edge       The lookups of the soft
+                                               filter are too far apart.
+                                               The reach is too large for
+                                               the number of lookups.
+     A shadow cut off, or gone, at some        A caster left out of the
+     camera positions                          fit, usually a long thin
+                                               thing tested by its ends.
+     Soft shadows which look hard close up     The reach is counted in
+                                               texels, and close up the
+                                               texels are very small.
+     Edges which crawl as other things move    The view of the light is not
+                                               moved in whole texels, or
+                                               its size is not rounded in
+                                               steps.
+     A shadow which floats off its caster      Too much push or offset on a
+                                               flat surface.
+
+
+Drawing
+-------
+
+4. Draw large near things first.
+
+   A pixel drawn over is paid for twice. When something large is close to
+   the camera, draw it before what is behind it, with depth writing on, so
+   the pixels behind it fail the depth test before they are shaded. This
+   matters most with soft shadows, where each shaded pixel searches the
+   map.
+
+5. Keep the shadow map bound, even when it is not read.
+
+   Something drawn on its own with the matrix that sends every point
+   outside the map never reads it, but its shader still declares the
+   shadow sampler. Keep a depth texture bound in that slot anyway, rather
+   than leaving it empty or holding some other texture, which some drivers
+   handle badly.
+
+6. Light and shadow must agree.
+
+   A thing whose lighting is turned (to light it as if the camera looked
+   straight at it, say) no longer matches the light's view, and its shadow
+   would fall in the wrong place. Draw such things with the matrix which
+   sends every point outside the map, so they fall in no shadow, and put
+   the light's direction back after.
+
+7. Spend soft shadows where they show.
+
+   Large surfaces far from the casters, such as the ground around a scene,
+   gain little from soft shadows and pay for the search on every pixel.
+   Give their programs no soft shadows (AddProgram with Soft False) and let
+   the filter alone soften their edges.
+
+8. Take the floor from the scene.
+
+   The lowest surface which receives shadows is a plane, a point on it and
+   the direction up from it. When the scene can be moved or turned, take
+   both from its model matrix each frame, rather than assuming the floor is
+   level at height zero.
+
+
+Settings which work together
+----------------------------
+
+9. Everything counted in texels changes with the size of the map.
+
+   The reach of soft shadows and the margin of the fit are counted in
+   texels. Halving the map doubles a texel, so the same reach makes edges
+   twice as soft and the same margin covers twice the distance. After
+   changing the size of the map, look at the softness again.
+
+   A larger map gives sharper shadows for four times the memory and four
+   times the work to record. Cutting the view to what the camera sees
+   usually gains more, for nothing; try that before a larger map.
+
+10. A fitted view changes the size of a texel as the camera moves.
+
+    With the view cut to what the camera can see, texels are small close
+    up and large far away. Anything counted in texels, the width of soft
+    edges most of all, changes with them. The steps the view is rounded up
+    in decide how often the sharpness changes as the camera moves: larger
+    steps change it less often, but in larger jumps.
+
+
+Using TShadowLight
+------------------
+
+11. How the parts of shadows-technique.txt map onto the class.
+
+      The light (section 2)        Direction, Middle, Distance
+      Recording (section 3)        StartRecording and StopRecording, which
+                                   turn culling off; Matrix to record with
+      Fitting (section 4)          BeginFit, AddCaster, Fit, with
+                                   FloorPoint, FloorNormal, LeastHalf,
+                                   Step, Margin, and ShadowDistance
+      The filter and the push      ShadowLightLighting
+      (sections 5 and 6)
+      shadowLit, outside points,   ShadeMatrix, OutsideMatrix, Enabled,
+      switching off (section 7)    Bind and Unbind, MapSlot
+      Soft shadows (section 10)    SoftShadows, Spread, Reach, DepthSlot,
+                                   ShadowLightSoft, AddProgram
+      The reach (section 11)       Reach, from LeastShadowReach to
+                                   MostShadowReach
+      The size of the map          TShadowLight.Create(Size)
+
+    Distances are in the units of the scene. Choose Distance, LeastHalf,
+    Step, and ShadowDistance against its sizes.

@@ -1,0 +1,11 @@
+#!/bin/bash
+# Builds the assets of the WordEdit editor into wordeditassets.res in the
+# codebot_wordedit folder. Each asset is stored as RCDATA named after its
+# file, wordeditasset001 and so on, and names.txt is stored as wordeditnames
+# so the original path of each asset can be restored at runtime.
+
+set -e
+cd "$(dirname "$0")"
+../../../../../lazarus/tools/lazres ../wordeditassets.res \
+	wordeditasset[0-9][0-9][0-9] \
+	names.txt=wordeditnames

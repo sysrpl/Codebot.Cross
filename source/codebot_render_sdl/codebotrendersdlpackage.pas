@@ -8,7 +8,8 @@ unit CodebotRenderSdlPackage;
 interface
 
 uses
-  Codebot.Render.Application, Codebot.Platform.SDL, LazarusPackageIntf;
+  Codebot.Render.Application, Codebot.Platform.SDL, Codebot.Render.Cast,
+  LazarusPackageIntf;
 
 implementation
 

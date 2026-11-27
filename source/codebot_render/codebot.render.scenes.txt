@@ -4,4 +4,6 @@ Input arrives through DoKeyDown, DoKeyUp, DoTextInput, DoMouseDown, DoMouseMove,
 
 If your scene needs something to happen at a steady rate apart from drawing, such as physics, override StepInterval to return the seconds between steps and override Step. The host then calls Step on a step thread of its own. Step runs at the same time as Logic and Render, so protect any data they share.
 
+If your scene should draw fewer frames than the display shows, override FrameDue to return false until its next frame is due. TApplication asks it on every pass of its loop, with the scene locked and the context current, and while it is false handles input as it comes but draws and swaps nothing.
+
 TSceneHost runs scenes and provides what they share: the canvas, a default font, the window, the clipboard, the timer, the frame rate, and vertical sync. The two hosts are TSceneController in the codebot_render_controls package and TApplication in the codebot_render_sdl package. A host also holds the AssetKey of your program, which Codebot.Render.Assets describes.

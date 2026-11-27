@@ -29,6 +29,8 @@ You will find the components on the Codebot Controls tab of the component palett
 | TAdvancedColorDialog | A dialog for choosing a color and its opacity. |
 | TExternalCommand | Runs another program and reads its output. |
 
+The components carried over from the old Codebot library are on the Codebot New tab while they are being checked: TListEdit, TCheckListEdit, TColorEdit, TDatePicker, TDatePopupEdit, TInspector, TPropertyInspector, TPaneControl, and TFolderView.
+
 ## Editors
 
 The package adds editors to the object inspector and the form designer for several of the components.
@@ -46,6 +48,18 @@ Any TSurfaceBitmap property, such as the image of a TDrawImage, has an ellipsis 
 ### Text storage
 
 You can double click a TTextStorage, or right click it and choose Edit items, to open the text storage editor. You can also click the ellipsis button of its Items property. The editor lists the names of your items, lets you add and delete them, and lets you edit the name and text of the item you select. Your changes are only kept if you click OK.
+
+### Inspectors
+
+You can double click a TInspector, or right click it and choose Editors Designer, to open the inspector editor. It lists the rows of the inspector, lets you add, remove, and reorder them, and edits the kind, name, and value of each row. The Editors property in the object inspector opens the same editor.
+
+### Pane controls
+
+Right click a TPaneControl, or one of its panes, and choose New Pane to add a pane, Next Pane or Previous Pane to show another pane, Move Pane Left or Move Pane Right to move the active pane, or Delete Pane to delete it. You can also click the tabs and the arrows of the header to show a pane. When a control you have selected is on a pane which becomes hidden, the pane which is shown is selected instead.
+
+### Folder views
+
+You can double click a TFolderView, or right click it and choose Folder View Designer, to open the folder view designer. The Folders property in the object inspector opens the same designer. It shows the folders and the items inside them in a tree, lets you add, remove, and reorder them, and edits the caption, glyph, image index, and visibility of each one, the selected image of a folder, and whether an item is enabled. A preview shows the folder view as it will look. Your changes are only kept if you click OK. Right click a TFolderView and choose Next Folder or Previous Folder to show another folder, or click the headers of its folders.
 
 ### Sizing panels
 
@@ -80,3 +94,5 @@ If you want to add your own kinds of form to the IDE in the same way, you can ca
 | Codebot.Design.ImageListEditor | Contains the image strip editor. |
 | Codebot.Design.SurfaceBitmapEditor | Contains the image editor. |
 | Codebot.Design.TextStorageEditor | Contains the text storage editor. |
+| Codebot.Design.InspectorEditor | Contains the editor of the rows of an inspector. |
+| Codebot.Design.FolderViewEditor | Contains the folder view designer. |

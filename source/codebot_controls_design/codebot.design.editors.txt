@@ -11,3 +11,10 @@ The Codebot.Design.Editors unit gives you the property and component editors of 
 | TRenderImageEditor | Opens the image editor when you double click a TDrawImage or choose Edit render image. |
 | TImageStripEditor | Opens the image strip editor when you double click a TImageStrip or choose Edit images. |
 | TTextStorageComponentEditor | Opens the text storage editor when you double click a TTextStorage or choose Edit items. |
+| TInspectorEditorsPropertyEditor | Opens the inspector editor for the Editors of a TInspector. |
+| TInspectorComponentEditor | Opens the inspector editor when you double click a TInspector or choose Editors Designer. |
+| TInspectorRequirements | Adds Codebot.Controls.Inspector.Editors to the uses clause of a form when you place a TInspector on it, so the standard kinds of its rows are registered when the program runs. |
+| TFolderBarsPropertyEditor | Opens the folder view designer for the Folders of a TFolderView. |
+| TFolderViewEditor | Opens the folder view designer when you double click a TFolderView or choose Folder View Designer, and shows the next or previous folder. |
+| TPaneControlEditor | Adds, shows, moves, and deletes the panes of a TPaneControl from the context menu of the pane control or one of its panes. |
+| PaneDesignChanged | Selects the shown pane, or the pane control, when the active pane changes in the form designer while a selected component is on the pane which was hidden. |

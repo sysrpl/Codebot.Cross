@@ -1,0 +1,43 @@
+# Codebot.Geometry.Primitives
+
+The Codebot.Geometry.Primitives unit makes the triangles of solid shapes in one color, each in a new TLitColorVertexBuffer ready to draw with lighting. Create them while the render context is current, and free them when you are done.
+
+```pascal
+Ball := GenSphere(0.5, Vec3(0.9, 0.3, 0.2));
+Crate := GenBox(Vec3(1, 1, 1), Vec3(0.6, 0.4, 0.2));
+```
+
+Every shape is centered on the origin and stands along the y axis. Sizes are given as halves and radii, such as the half extents of a box and the half height of a cylinder, which are the sizes physics shapes are usually given in. Triangles are counter-clockwise when seen from outside.
+
+Round surfaces are smooth: each vertex has the normal of the true surface at its point, shared by the triangles which meet there, so they shade as one curved surface. Flat faces give their corners the normal of the face, so their edges stay sharp.
+
+| Function | Shape |
+| --- | --- |
+| GenBox | A box from its half extents. |
+| GenRoundedBox | A box whose four edges along one axis are rounded, each by its own radius. |
+| GenPlane | A flat rectangle facing up, seen only from above. |
+| GenSphere | A smooth sphere. |
+| GenCylinder | A cylinder with a smooth side and flat caps. |
+| GenTaperedCylinder | A cylinder with a different radius at each end. |
+| GenCone | A cone with a smooth side and a flat base, with its point at the top. |
+| GenTube | A cylinder with a round hole along its middle, smooth inside and out, with flat rings at its ends. A short tube is a ring or washer. |
+| GenCylinderSlice | A slice of a cylinder, like a slice of a pie, from the part of the whole cylinder it is, from 0 to 1, centered on +X. A part of 1 / 8 makes a slice of pizza. |
+| GenTubeSlice | A slice of a tube, from the part of the whole tube it is, like a slice of a pie with its point cut away. |
+| GenTorus | A smooth ring with a round cross section lying flat around the y axis. |
+| GenPill | A smooth cylinder with a half sphere on each end, also called a capsule. |
+| GenTaperedPill | A smooth pill with a sphere of a different radius at each end. |
+| GenPyramid | A pyramid with a rectangular base. |
+| GenTriangularPyramid | A pyramid with a base of three equal sides. |
+| GenGear | A gear from its inner and outer radius and number of teeth, with an optional hole along its middle. |
+| GenRack | A box with a row of teeth along its top, which meshes with a gear. |
+
+Round shapes take the number of facets to use. Slices are the facets around the y axis, which for a slice are the facets a whole turn would have, Stacks the facets from the bottom to the top of a sphere, CapStacks the facets from the side to the tip of each end of a pill, and Sides the facets around the ring of a torus. More facets look smoother and cost more triangles. When they are left out they are DefaultSlices, DefaultStacks, DefaultCapStacks, and DefaultSides.
+
+GenRoundedBox takes the axis its rounded edges run along, axisX, axisY, or axisZ, and four radii in a TVec4. Across the axis the corners are found by two other axes, U and V: X and Y for axisZ, X and Z for axisY, and Z and Y for axisX. Radii.X rounds the corner at -U and -V, Radii.Y at +U and -V, Radii.Z at +U and +V, and Radii.W at -U and +V. A radius of 0 leaves its edge sharp, and no radius is more than the smaller of the two half sizes across the axis. Its Slices are the facets of each rounded edge, a quarter turn, DefaultCornerSlices when left out.
+
+```pascal
+{ A plate 2 by 2 by 0.2 with every edge along Z rounded by 0.3 }
+Plate := GenRoundedBox(Vec3(1, 1, 0.1), Vec4(0.3, 0.3, 0.3, 0.3), axisZ, Vec3(1, 0.85, 0));
+```
+
+Two gears mesh when their teeth are the same size and their pitch circles touch. Their teeth are the same size when they have the same module, which is twice the radius of the pitch circle divided by the number of teeth. For a gear which meshes, the outer radius is usually the pitch radius plus a module and the inner radius the pitch radius less 1.25 modules. A rack meshes with a gear of the same module.

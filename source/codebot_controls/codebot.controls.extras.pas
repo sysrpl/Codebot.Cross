@@ -14,7 +14,7 @@ unit Codebot.Controls.Extras;
 interface
 
 uses
-  SysUtils, Classes, Graphics, Controls, ExtCtrls, Forms, LMessages,
+  SysUtils, Classes, Graphics, Controls, ExtCtrls, Forms,
   Codebot.System,
   Codebot.Controls,
   Codebot.Graphics,

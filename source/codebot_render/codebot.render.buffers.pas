@@ -296,6 +296,18 @@ type
     function Add(X, Y, Z, R, G, B, A: Float): TColorVertexBuffer; overload;
   end;
 
+  { TLitColorVertexBuffer is a buffer of colored vertices with normals for
+    lighting, whose position, color, and normal are attributes 0, 1, and 2 }
+
+  TLitColorVertexBuffer = class(TDrawingBuffer<TLitColorVertex>)
+  protected
+    function CountAttributes: Integer; override;
+    procedure BindAttributes; override;
+  public
+    { Add a vertex, returning the buffer so calls can be chained }
+    function Add(const V, C, N: TVec3): TLitColorVertexBuffer; overload;
+  end;
+
   { TTexVertexBuffer is a buffer of textured vertices }
 
   TTexVertexBuffer = class(TDrawingBuffer<TTexVertex>)
@@ -987,6 +999,33 @@ var
 begin
   Item.Vertex := Vec3(X, Y, Z);
   Item.Color := Vec4(R, G, B, A);
+  AddItem(Item);
+  Result := Self;
+end;
+
+{ TLitColorVertexBuffer }
+
+function TLitColorVertexBuffer.CountAttributes: Integer;
+begin
+  Result := 3;
+end;
+
+procedure TLitColorVertexBuffer.BindAttributes;
+var
+  V: TLitColorVertex;
+begin
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, SizeOf(V), Offset(@V, @V.Vertex));
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, SizeOf(V), Offset(@V, @V.Color));
+  glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, SizeOf(V), Offset(@V, @V.Normal));
+end;
+
+function TLitColorVertexBuffer.Add(const V, C, N: TVec3): TLitColorVertexBuffer;
+var
+  Item: TLitColorVertex;
+begin
+  Item.Vertex := V;
+  Item.Color := C;
+  Item.Normal := N;
   AddItem(Item);
   Result := Self;
 end;

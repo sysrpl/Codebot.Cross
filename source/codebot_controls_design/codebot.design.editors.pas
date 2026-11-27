@@ -2,7 +2,7 @@
 (*                                                      *)
 (*  Codebot Pascal Library                              *)
 (*  http://cross.codebot.org                            *)
-(*  Modified September 2013                             *)
+(*  Modified October 2026                               *)
 (*                                                      *)
 (********************************************************)
 
@@ -14,16 +14,22 @@ unit Codebot.Design.Editors;
 interface
 
 uses
-  SysUtils, Classes, Graphics, PropEdits, GraphPropEdits, ComponentEditors,
+  SysUtils, Classes, Graphics, Controls, PropEdits, GraphPropEdits, ComponentEditors,
   ProjectIntf, LazIDEIntf, TypInfo,
   Codebot.Graphics,
   Codebot.Graphics.Types,
   Codebot.Controls.Containers,
   Codebot.Controls.Extras,
+  Codebot.Controls.Panes,
   Codebot.Text.Store,
   Codebot.Design.SurfaceBitmapEditor,
   Codebot.Design.ImageListEditor,
-  Codebot.Design.TextStorageEditor;
+  Codebot.Design.TextStorageEditor,
+  Codebot.Design.InspectorEditor,
+  Codebot.Design.FolderViewEditor,
+  Codebot.Controls.Inspector,
+  { Registers the standard kinds of inspector editor in the IDE }
+  Codebot.Controls.Inspector.Editors;
 
 { TImageStripIndexPropertyEditor }
 
@@ -118,6 +124,78 @@ type
     function GetVerb(Index: Integer): string; override;
     function GetVerbCount: Integer; override;
   end;
+
+{ TInspectorEditorsPropertyEditor opens the inspector editors dialog from the
+  Editors property of a TInspector }
+
+  TInspectorEditorsPropertyEditor = class(TClassPropertyEditor)
+  public
+    procedure Edit; override;
+    function GetAttributes: TPropertyAttributes; override;
+  end;
+
+{ TInspectorRequirements adds the unit of the standard inspector editors to
+  the uses clause of a form when a TInspector is placed on it, so the kinds of
+  its rows are registered when the program runs }
+
+  TInspectorRequirements = class(TComponentRequirements)
+  public
+    procedure RequiredUnits(Units: TStrings); override;
+  end;
+
+{ TInspectorComponentEditor opens the inspector editors dialog when a
+  TInspector is double clicked or from its context menu }
+
+  TInspectorComponentEditor = class(TComponentEditor)
+  public
+    procedure Edit; override;
+    procedure ExecuteVerb(Index: Integer); override;
+    function GetVerb(Index: Integer): string; override;
+    function GetVerbCount: Integer; override;
+  end;
+
+{ TPaneControlEditor adds, shows, moves, and deletes the panes of a
+  TPaneControl from its context menu, or the context menu of one of its panes }
+
+  TPaneControlEditor = class(TComponentEditor)
+  private
+    function PaneControl: TCustomPaneControl;
+    procedure NewPane;
+    procedure MovePane(Delta: Integer);
+    procedure DeletePane;
+  public
+    procedure ExecuteVerb(Index: Integer); override;
+    function GetVerb(Index: Integer): string; override;
+    function GetVerbCount: Integer; override;
+  end;
+
+{ TFolderBarsPropertyEditor opens the folder view designer from the Folders
+  property of a TFolderView }
+
+  TFolderBarsPropertyEditor = class(TClassPropertyEditor)
+  public
+    procedure Edit; override;
+    function GetAttributes: TPropertyAttributes; override;
+  end;
+
+{ TFolderViewEditor opens the folder view designer when a TFolderView is
+  double clicked or from its context menu, and shows the next and previous
+  folders }
+
+  TFolderViewEditor = class(TComponentEditor)
+  public
+    procedure Edit; override;
+    procedure ExecuteVerb(Index: Integer); override;
+    function GetVerb(Index: Integer): string; override;
+    function GetVerbCount: Integer; override;
+  end;
+
+{ When the active pane of a pane control changes in the form designer and a
+  selected component is on the pane which was hidden, select the pane which is
+  shown instead, or the pane control if no pane is shown. The registration
+  unit sets PaneDesignChange of Codebot.Controls.Panes to this routine. }
+procedure PaneDesignChanged(PaneControl: TCustomPaneControl;
+  OldPane, NewPane: TPaneSheet);
 
 implementation
 
@@ -420,5 +498,237 @@ begin
   Edit;
 end;
 
-end.
+{ TInspectorEditorsPropertyEditor }
 
+function TInspectorEditorsPropertyEditor.GetAttributes: TPropertyAttributes;
+begin
+  Result := [paDialog, paReadOnly];
+end;
+
+procedure TInspectorEditorsPropertyEditor.Edit;
+var
+  Obj: TPersistent;
+begin
+  Obj := GetComponent(0);
+  if (Obj is TCustomInspector) and EditInspectorEditors(TCustomInspector(Obj)) then
+    Modified;
+end;
+
+{ TInspectorRequirements }
+
+procedure TInspectorRequirements.RequiredUnits(Units: TStrings);
+begin
+  Units.Add('Codebot.Controls.Inspector.Editors');
+end;
+
+{ TInspectorComponentEditor }
+
+function TInspectorComponentEditor.GetVerb(Index: Integer): string;
+begin
+  Result := 'Editors Designer ...';
+end;
+
+function TInspectorComponentEditor.GetVerbCount: Integer;
+begin
+  Result := 1;
+end;
+
+procedure TInspectorComponentEditor.Edit;
+begin
+  if (Component is TCustomInspector) and EditInspectorEditors(TCustomInspector(Component)) then
+    Designer.Modified;
+end;
+
+procedure TInspectorComponentEditor.ExecuteVerb(Index: Integer);
+begin
+  Edit;
+end;
+
+{ PaneDesignChanged }
+
+procedure PaneDesignChanged(PaneControl: TCustomPaneControl;
+  OldPane, NewPane: TPaneSheet);
+var
+  Selection: TPersistentSelectionList;
+  Item: TPersistent;
+  Hidden: Boolean;
+  I: Integer;
+begin
+  { A pane which is being deleted is taken out of the selection by the IDE }
+  if (GlobalDesignHook = nil) or (OldPane = nil) or
+    (csDestroying in OldPane.ComponentState) then
+    Exit;
+  Hidden := False;
+  Selection := TPersistentSelectionList.Create;
+  try
+    GlobalDesignHook.GetSelection(Selection);
+    for I := 0 to Selection.Count - 1 do
+    begin
+      Item := Selection[I];
+      if (Item = OldPane) or ((Item is TControl) and
+        OldPane.ContainsControl(TControl(Item))) then
+      begin
+        Hidden := True;
+        Break;
+      end;
+    end;
+  finally
+    Selection.Free;
+  end;
+  if not Hidden then
+    Exit;
+  if NewPane <> nil then
+    GlobalDesignHook.SelectOnlyThis(NewPane)
+  else
+    GlobalDesignHook.SelectOnlyThis(PaneControl);
+end;
+
+{ TPaneControlEditor }
+
+function TPaneControlEditor.PaneControl: TCustomPaneControl;
+begin
+  if Component is TCustomPaneControl then
+    Result := TCustomPaneControl(Component)
+  else if Component is TPaneSheet then
+    Result := TPaneSheet(Component).PaneControl
+  else
+    Result := nil;
+end;
+
+{ A new pane is owned by the form, named like other new components, and shown }
+
+procedure TPaneControlEditor.NewPane;
+var
+  Hook: TPropertyEditorHook;
+  P: TCustomPaneControl;
+  S: TPaneSheet;
+  N: string;
+begin
+  P := PaneControl;
+  if (P = nil) or (not GetHook(Hook)) then
+    Exit;
+  S := TPaneSheet.Create(P.Owner);
+  N := GetDesigner.CreateUniqueComponentName(S.ClassName);
+  S.Name := N;
+  S.Caption := N;
+  S.Parent := P;
+  P.ActivePane := S;
+  Hook.PersistentAdded(S, True);
+  Modified;
+end;
+
+procedure TPaneControlEditor.MovePane(Delta: Integer);
+var
+  P: TCustomPaneControl;
+begin
+  P := PaneControl;
+  if (P = nil) or (P.ActivePane = nil) then
+    Exit;
+  P.ActivePane.PaneIndex := P.ActivePane.PaneIndex + Delta;
+  Modified;
+end;
+
+procedure TPaneControlEditor.DeletePane;
+var
+  Hook: TPropertyEditorHook;
+  P: TCustomPaneControl;
+  S: TPersistent;
+begin
+  P := PaneControl;
+  if (P = nil) or (P.ActivePane = nil) or (not GetHook(Hook)) then
+    Exit;
+  S := P.ActivePane;
+  Hook.DeletePersistent(S);
+end;
+
+function TPaneControlEditor.GetVerb(Index: Integer): string;
+begin
+  case Index of
+    0: Result := 'New Pane';
+    1: Result := 'Next Pane';
+    2: Result := 'Previous Pane';
+    3: Result := 'Move Pane Left';
+    4: Result := 'Move Pane Right';
+    5: Result := 'Delete Pane';
+  else
+    Result := '';
+  end;
+end;
+
+function TPaneControlEditor.GetVerbCount: Integer;
+begin
+  Result := 6;
+end;
+
+procedure TPaneControlEditor.ExecuteVerb(Index: Integer);
+var
+  P: TCustomPaneControl;
+begin
+  P := PaneControl;
+  if P = nil then
+    Exit;
+  case Index of
+    0: NewPane;
+    1: P.NextPane;
+    2: P.PriorPane;
+    3: MovePane(-1);
+    4: MovePane(1);
+    5: DeletePane;
+  end;
+end;
+
+{ TFolderBarsPropertyEditor }
+
+function TFolderBarsPropertyEditor.GetAttributes: TPropertyAttributes;
+begin
+  Result := [paDialog, paReadOnly];
+end;
+
+procedure TFolderBarsPropertyEditor.Edit;
+var
+  Obj: TPersistent;
+begin
+  Obj := GetComponent(0);
+  if (Obj is TCustomFolderView) and EditFolderView(TCustomFolderView(Obj)) then
+    Modified;
+end;
+
+{ TFolderViewEditor }
+
+function TFolderViewEditor.GetVerb(Index: Integer): string;
+begin
+  case Index of
+    0: Result := 'Folder View Designer ...';
+    1: Result := 'Next Folder';
+    2: Result := 'Previous Folder';
+  else
+    Result := '';
+  end;
+end;
+
+function TFolderViewEditor.GetVerbCount: Integer;
+begin
+  Result := 3;
+end;
+
+procedure TFolderViewEditor.Edit;
+begin
+  if (Component is TCustomFolderView) and EditFolderView(TCustomFolderView(Component)) then
+    Designer.Modified;
+end;
+
+procedure TFolderViewEditor.ExecuteVerb(Index: Integer);
+var
+  V: TCustomFolderView;
+begin
+  if not (Component is TCustomFolderView) then
+    Exit;
+  V := TCustomFolderView(Component);
+  case Index of
+    0: Edit;
+    1: V.NextFolder;
+    2: V.PriorFolder;
+  end;
+end;
+
+end.

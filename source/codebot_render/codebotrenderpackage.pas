@@ -20,6 +20,8 @@ uses
   Codebot.Render.Widgets.Video, Codebot.Interop.MiniMp3, 
   Codebot.Interop.Vorbis, Codebot.Interop.Xmp, Codebot.Hardware, 
   Codebot.OpenGL.SDL, Codebot.Interop.MinGW, Codebot.Render.Assets, 
+  Codebot.Render.Shadows, Codebot.Geometry.Primitives, 
+  Codebot.Render.AmbientOcclusion, Codebot.Render.Reflections, 
   LazarusPackageIntf;
 
 implementation

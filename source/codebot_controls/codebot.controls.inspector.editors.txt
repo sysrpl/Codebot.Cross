@@ -1,0 +1,21 @@
+The Codebot.Controls.Inspector.Editors unit gives you the standard kinds of editor for a TInspector. They are registered when the unit is linked. When you place an inspector on a form the IDE adds this unit to the uses clause of the form for you. If you create an inspector in code, add this unit to your uses clause yourself, or rows of the standard kinds can not be added.
+
+| Kind | Editor | Value |
+| --- | --- | --- |
+| ekString | TStringInspectorEditor | Any text. |
+| ekInteger | TIntegerInspectorEditor | A whole number. |
+| ekFloat | TFloatInspectorEditor | A number. |
+| ekMoney | TMoneyInspectorEditor | An amount of money in the currency format of the system. The currency symbol and thousand separators may be typed. |
+| ekDate | TDateInspectorEditor | A date picked from a date picker, shown in the form 2026-10-24. Text in that form or in the short date format of the system is accepted. |
+| ekPicklist | TPickInspectorEditor | A string picked from a list. When Nullable is True an empty string is also a value. |
+| ekBoolean | TBooleanInspectorEditor | True or False picked from a list, with a check box to the left of the text which changes the value when clicked. Space changes it while the value has the focus. Text such as 1, 0, yes, and no is also accepted. |
+| ekColorGrid | TColorGridInspectorEditor | A color picked from a grid of twenty colors, with an Other button which opens the advanced color dialog. Named and system colors are shown by name, and other colors as html text. |
+| ekLineType | TLineTypeInspectorEditor | The pattern of a Codebot pen, picked from a list of Solid, Dash, Dot, and Dash Dot. Set Mode to lmVerbose to show the names in the list. |
+| ekFont | TFontInspectorEditor | A font picked with a font dialog, shown as its name, size, and styles. |
+| ekStrings | TStringsInspectorEditor | Lines of text edited in a dialog, shown as comma text. |
+| ekFolder | TFolderInspectorEditor | The path of a folder, typed or picked with a folder dialog. |
+| ekImage | TImageInspectorEditor | An image loaded from a file, typed as a path or picked with a picture dialog, or assigned in code. A small preview is drawn beside its name. |
+
+Kind 8 belonged to the fill pattern editor of the old Codebot library, which was not carried over.
+
+TPopupInspectorEditor is the base class of editors whose button drops down a popup, and EditStrings shows the dialog used by the strings editor.

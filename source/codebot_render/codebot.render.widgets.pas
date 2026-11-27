@@ -159,6 +159,9 @@ type
     function CalcTextHeight: Float; virtual; abstract;
     { Calculate how wide text is when drawn in the widget, including spaces }
     function CalcTextWidth(Widget: TWidget; const Text: string): Float; virtual; abstract;
+    { The font of a widget when neither it nor any of its parents has a custom
+      font }
+    function DefaultFont: IFont; virtual; abstract;
     { Render the widget }
     procedure Render(Widget: TWidget; Stage: TPaintStage); virtual; abstract;
     { Render a hint for the widget }
@@ -240,6 +243,7 @@ type
   private
     FAlign: TWidgetAlign;
     FTheme: TTheme;
+    FCustomFont: IFont;
     FSector: Integer;
     FStayOnTop: Boolean;
     FBounds: TRectF;
@@ -247,6 +251,7 @@ type
     FChildren: TWidgetList;
     FComputed: TComputedWidget;
     FHint: string;
+    FHintWhenDisabled: Boolean;
     FText: string;
     FName: string;
     FOpacity: Float;
@@ -286,6 +291,7 @@ type
     function GetChild(Index: Integer): TWidget;
     procedure SetAlign(Value: TWidgetAlign);
     procedure SetTheme(Value: TTheme);
+    procedure SetCustomFont(Value: IFont);
     procedure SetBounds(const Value: TRectF);
     procedure SetText(const Value: string);
     procedure SetVisible(Value: Boolean);
@@ -354,6 +360,11 @@ type
     function FindWidget<T: TWidget>(const Name: string): T;
     { Pack arranges child controls returning true if a pack was needed }
     function Pack: Boolean; virtual;
+    { Have the theme measure the widget and all of its descendants again,
+      as a change of theme does, keeping any width or height which was set.
+      Call it when something the sizes come from changes, such as the text
+      scale of the canvas, then pack the widgets again. }
+    procedure Remeasure;
     { Invoke a click on the widget }
     procedure Click;
     { Deletes and destroys the child widget at index }
@@ -370,10 +381,17 @@ type
     procedure ZOrder(Delta: Integer);
     { Calculate a theme color for this widget }
     function Color(Color: TThemeColor): TColorF;
+    { The font of the widget: its custom font, or that of the nearest parent
+      which has one, or else the default font of its theme }
+    function ComputedFont: IFont; virtual;
     { The computed properties of the widget }
     property Computed: TComputedWidget read FComputed;
     { Themes can be applied down to the widget level }
     property Theme: TTheme read FTheme write SetTheme;
+    { The font of this widget and of the widgets inside it which have none of
+      their own. It is nil by default, which means the font comes from the
+      parent. }
+    property CustomFont: IFont read FCustomFont write SetCustomFont;
     { Align is used when packing the widget inside a container }
     property Align: TWidgetAlign read FAlign write SetAlign;
     { If the parent is the main widget, then sector applies a fixed placement }
@@ -389,6 +407,11 @@ type
     property Bounds: TRectF read FBounds write SetBounds;
     { If hint is set and the main widgets allows hints, then display a tooltip }
     property Hint: string read FHint write FHint;
+    { When true the hint is shown while the widget is disabled, such as to
+      tell why a button can not be pressed. The mouse finds the widget only
+      to show its hint, and it is never pressed or clicked while disabled.
+      It is false by default. }
+    property HintWhenDisabled: Boolean read FHintWhenDisabled write FHintWhenDisabled;
     { The main widget to which this widget belongs }
     property Main: TMainWidget read GetMain;
     { The immediate parent of this widget }
@@ -439,6 +462,9 @@ type
   TMainWidget = class(TWidget)
   private
     FShowHint: Boolean;
+    { True while the widget under a moving mouse is found for its hint,
+      when disabled widgets which show their hints may be found }
+    FHintSearch: Boolean;
     FCapture: TWidget;
     FSelected: TWidget;
     FActiveWindow: TWindow;
@@ -628,6 +654,7 @@ type
     FBlink: Double;
     FWordWrap: Boolean;
     FScrollBars: Boolean;
+    FReadOnly: Boolean;
     FRows: TMemoRows;
     FRowsValid: Boolean;
     FRowsWidth: Float;
@@ -689,6 +716,9 @@ type
     procedure CutToClipboard;
     { Replace the selected text with the text on the clipboard }
     procedure PasteFromClipboard;
+    { Move the caret to the end of the text, scrolling down to the last
+      line }
+    procedure ScrollToEnd;
     { The methods below are used by themes to draw the memo. Rectangles are
       relative to the top left of the memo. Themes call Prepare first. }
     procedure Prepare;
@@ -732,6 +762,9 @@ type
     { Show scroll bars when the text does not fit and scroll with the mouse
       wheel, False by default }
     property ScrollBars: Boolean read FScrollBars write SetScrollBars;
+    { When True the user can select and copy the text but not change it,
+      while Lines can still be changed in code. False by default. }
+    property ReadOnly: Boolean read FReadOnly write FReadOnly;
     property OnChange;
     property OnClick;
     property OnKeyDown;
@@ -780,6 +813,15 @@ type
   text }
 
   TGlyphButton = class(TButton)
+  private
+    FColored: Boolean;
+    FGlyphColor: TColorF;
+  public
+    { When Colored is True the glyph is drawn in GlyphColor rather than the
+      color of text in the theme, which is the default }
+    property Colored: Boolean read FColored write FColored;
+    { The color of the glyph when Colored is True }
+    property GlyphColor: TColorF read FGlyphColor write FGlyphColor;
   end;
 
 { TGlyphImage shows a glyph of the icon font, given as its text, as large as
@@ -1938,10 +1980,15 @@ procedure TWidget.DoModalResult;
 begin
 end;
 
+{ The click event comes before the modal result, since a modal result may
+  close the window and free this widget }
+
 procedure TWidget.DoClick;
 var
   W: TWidget;
 begin
+  if Assigned(FOnClick) then
+    FOnClick(Self);
   if ModalResult > modalNone then
   begin
     W := Parent;
@@ -1954,8 +2001,6 @@ begin
       else
         W := W.Parent;
   end;
-  if Assigned(FOnClick) then
-    FOnClick(Self);
 end;
 
 procedure TWidget.DoKeyDown(var Args: TSceneKeyArgs);
@@ -2072,7 +2117,8 @@ begin
   if not FComputed.Visible then
     Exit;
   if not FComputed.Enabled then
-    Exit;
+    if not (FHintWhenDisabled and (Main <> nil) and Main.FHintSearch) then
+      Exit;
   if Self <> Main then
     if Main.FModalWindow <> nil then
       if Self <> Main.FModalWindow then
@@ -2417,12 +2463,17 @@ end;
   size they have came from the previous theme }
 
 procedure TWidget.ThemeChange;
+begin
+  Remeasure;
+end;
+
+procedure TWidget.Remeasure;
 var
   W: TWidget;
 begin
   Resize;
   for W in Self do
-    W.ThemeChange;
+    W.Remeasure;
 end;
 
 procedure TWidget.SetTheme(Value: TTheme);
@@ -2430,6 +2481,31 @@ begin
   if Value = FTheme then Exit;
   FTheme := Value;
   ThemeChange;
+end;
+
+procedure TWidget.SetCustomFont(Value: IFont);
+begin
+  if Value = FCustomFont then Exit;
+  FCustomFont := Value;
+  Remeasure;
+end;
+
+{ The parents are walked by their custom fonts rather than by calling their
+  ComputedFont, so a font chosen by the override of a parent is not passed
+  down to the widgets inside it }
+
+function TWidget.ComputedFont: IFont;
+var
+  W: TWidget;
+begin
+  W := Self;
+  while W <> nil do
+  begin
+    if W.FCustomFont <> nil then
+      Exit(W.FCustomFont);
+    W := W.FParent;
+  end;
+  Result := Computed.Theme.DefaultFont;
 end;
 
 procedure TWidget.SetBounds(const Value: TRectF);
@@ -2911,13 +2987,20 @@ begin
       FCapture.DoMouseMove(Args);
       Exit;
     end;
-    H := FindWidget(Args.X, Args.Y);
+    { A disabled widget which shows its hint may be found here, to be hot
+      for its hint, but it is not told the mouse moved }
+    FHintSearch := True;
+    try
+      H := FindWidget(Args.X, Args.Y);
+    finally
+      FHintSearch := False;
+    end;
     if FHot <> nil then
       FHot.RemoveState(wsHot);
     FHot := H;
     if FHot <> nil then
       FHot.AddState(wsHot);
-    if H <> nil then
+    if (H <> nil) and H.Computed.Enabled then
     begin
       MouseLocal(H, Args);
       H.DoMouseMove(Args);
@@ -4084,10 +4167,15 @@ begin
   MoveCaret(PositionInRow(Target, FDesiredX), Extend, True);
 end;
 
+{ ReplaceSelection is how the user changes the text, so a read only memo
+  leaves it as it is }
+
 procedure TMemo.ReplaceSelection(const S: string);
 var
   Start: Integer;
 begin
+  if FReadOnly then
+    Exit;
   Start := SelStart;
   System.Delete(FData, Start + 1, SelLength);
   System.Insert(S, FData, Start + 1);
@@ -4095,6 +4183,12 @@ begin
   FRowsValid := False;
   MoveCaret(Start + Length(S), False);
   Change;
+end;
+
+procedure TMemo.ScrollToEnd;
+begin
+  Validate;
+  MoveCaret(Length(FData), False);
 end;
 
 procedure TMemo.SelectAll;
@@ -4115,7 +4209,7 @@ end;
 
 procedure TMemo.CutToClipboard;
 begin
-  if SelLength = 0 then
+  if FReadOnly or (SelLength = 0) then
     Exit;
   CopyToClipboard;
   ReplaceSelection('');
@@ -4195,6 +4289,7 @@ begin
       end;
     VK_RETURN: ReplaceSelection(#10);
     VK_BACK:
+      if not FReadOnly then
       begin
         if SelLength = 0 then
           if Ctrl then
@@ -4207,7 +4302,7 @@ begin
     VK_DELETE:
       if Extend and not Ctrl then
         CutToClipboard
-      else
+      else if not FReadOnly then
       begin
         if SelLength = 0 then
           if Ctrl then
@@ -4846,8 +4941,10 @@ begin
 	Result := -1;
   if (not (wsPressed in State)) or (Items.Length < 1) then
     Exit;
+  { The rows start where ItemRect places them, 2 pixels below the box and 1
+    inside the frame of the list }
   R := Computed.Bounds;
-	R.Y := R.Bottom + 1;
+	R.Y := R.Bottom + 3;
   R.Bottom := R.Top + Computed.Theme.CalcTextHeight + 4;
   for I := 0 to Items.Length - 1 do
   begin

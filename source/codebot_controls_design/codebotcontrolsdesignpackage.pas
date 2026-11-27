@@ -10,7 +10,8 @@ interface
 uses
   Codebot.Design.Registration, Codebot.Design.Editors, Codebot.Design.Forms,
   Codebot.Design.ImageListEditor, Codebot.Design.SurfaceBitmapEditor,
-  Codebot.Design.TextStorageEditor, LazarusPackageIntf;
+  Codebot.Design.TextStorageEditor, Codebot.Design.InspectorEditor,
+  Codebot.Design.FolderViewEditor, LazarusPackageIntf;
 
 implementation
 

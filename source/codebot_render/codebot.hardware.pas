@@ -284,6 +284,16 @@ type
   TAudioMixEvent = procedure(Sender: TObject; Samples: PAudioSample;
     Count: Integer) of object;
 
+  { TAudioOutputEvent is called by the mixer with each block of sound as it
+    goes to the audio device, after the banks, OnMix, and Volume have been
+    applied. Samples holds Count samples of DefChannels interleaved signed 16
+    bit values at DefSampleRate, which are only valid during the call.
+
+    The event is called on the audio thread with the same limits as
+    TAudioMixEvent. It is not called while audio is paused. }
+  TAudioOutputEvent = procedure(Sender: TObject; Samples: PSmallInt;
+    Count: Integer) of object;
+
   { TAudio owns the audio sources and banks and mixes the banks which are
     playing. Use the Audio function to get the one instance. Audio is
     paused until Paused is set to False. }
@@ -299,6 +309,7 @@ type
     FBlockBytes: Integer;
     FGenerated: PAudioSample;
     FOnMix: TAudioMixEvent;
+    FOnOutput: TAudioOutputEvent;
     FTouchCount: Int64;
     FSources: array of TAudioSource;
     FBanks: array[0..DefAudioBankCount - 1] of TAudioBank;
@@ -310,6 +321,7 @@ type
     procedure SetPaused(Value: Boolean);
     procedure SetVolume(Value: Single);
     procedure SetOnMix(Value: TAudioMixEvent);
+    procedure SetOnOutput(Value: TAudioOutputEvent);
     function GetSource(Index: Integer): TAudioSource;
     function GetSourceCount: Integer;
     function GetBank(Index: Integer): TAudioBank;
@@ -369,6 +381,9 @@ type
       block which is mixed while audio is not paused, and what it writes is
       mixed with the banks and follows Volume. Assign nil to stop. }
     property OnMix: TAudioMixEvent read FOnMix write SetOnMix;
+    { OnOutput lets a program hear what is sent to the audio device, such as
+      to record or stream it. Assign nil to stop. }
+    property OnOutput: TAudioOutputEvent read FOnOutput write SetOnOutput;
   end;
 
 { The audio instance, which is created when first used }
@@ -1890,6 +1905,9 @@ begin
     begin
       A.MixBlock;
       A.FBlockBytes := DefMixingSize;
+      { Whoever listens hears each block once, as it is made }
+      if Assigned(A.FOnOutput) then
+        A.FOnOutput(A, PSmallInt(A.FBlock), DefMixingSamples);
     end;
     I := Min(len, A.FBlockBytes);
     Move(A.FBlock[DefMixingSize - A.FBlockBytes], stream^, I);
@@ -2148,6 +2166,13 @@ procedure TAudio.SetOnMix(Value: TAudioMixEvent);
 begin
   Lock;
   FOnMix := Value;
+  Unlock;
+end;
+
+procedure TAudio.SetOnOutput(Value: TAudioOutputEvent);
+begin
+  Lock;
+  FOnOutput := Value;
   Unlock;
 end;
 

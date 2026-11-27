@@ -19,7 +19,7 @@
         </ConfigFile>
       </Other>
     </CompilerOptions>
-    <Files Count="10">
+    <Files Count="14">
       <Item1>
         <Filename Value="codebot.design.registration.pas"/>
         <HasRegisterProc Value="True"/>
@@ -62,6 +62,22 @@
         <Type Value="Main Unit"/>
         <UnitName Value="CodebotControlsDesignPackage"/>
       </Item10>
+      <Item11>
+        <Filename Value="codebot.design.inspectoreditor.lfm"/>
+        <Type Value="LFM"/>
+      </Item11>
+      <Item12>
+        <Filename Value="codebot.design.inspectoreditor.pas"/>
+        <UnitName Value="Codebot.Design.InspectorEditor"/>
+      </Item12>
+      <Item13>
+        <Filename Value="codebot.design.foldervieweditor.lfm"/>
+        <Type Value="LFM"/>
+      </Item13>
+      <Item14>
+        <Filename Value="codebot.design.foldervieweditor.pas"/>
+        <UnitName Value="Codebot.Design.FolderViewEditor"/>
+      </Item14>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

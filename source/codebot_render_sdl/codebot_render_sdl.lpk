@@ -33,6 +33,10 @@ end;"/>
         <UnitName Value="Codebot.Platform.SDL"/>
       </Item>
       <Item>
+        <Filename Value="codebot.render.cast.pas"/>
+        <UnitName Value="Codebot.Render.Cast"/>
+      </Item>
+      <Item>
         <Filename Value="codebotrendersdlpackage.pas"/>
         <Type Value="Main Unit"/>
         <UnitName Value="CodebotRenderSdlPackage"/>

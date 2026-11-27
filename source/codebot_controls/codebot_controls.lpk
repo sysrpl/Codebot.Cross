@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <CONFIG>
-  <Package Version="5">
+  <Package Version="6">
     <Name Value="codebot_controls"/>
     <Type Value="RunAndDesignTime"/>
     <CompilerOptions>
@@ -15,141 +15,164 @@
       </Linking>
       <Other>
         <CompilerMessages>
-          <IgnoredMessages idx6060="True" idx5026="True"/>
+          <IgnoredMessages idx6060="True" idx5091="True" idx5026="True" idx5024="True"/>
         </CompilerMessages>
       </Other>
     </CompilerOptions>
-    <Files Count="30">
-      <Item1>
+    <Files>
+      <Item>
         <Filename Value="codebot.controls.banner.pas"/>
         <UnitName Value="Codebot.Controls.Banner"/>
-      </Item1>
-      <Item2>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.buttons.pas"/>
         <UnitName Value="Codebot.Controls.Buttons"/>
-      </Item2>
-      <Item3>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.colors.pas"/>
         <UnitName Value="Codebot.Controls.Colors"/>
-      </Item3>
-      <Item4>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.containers.pas"/>
         <UnitName Value="Codebot.Controls.Containers"/>
-      </Item4>
-      <Item5>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.edits.pas"/>
         <UnitName Value="Codebot.Controls.Edits"/>
-      </Item5>
-      <Item6>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.grids.pas"/>
         <UnitName Value="Codebot.Controls.Grids"/>
-      </Item6>
-      <Item7>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.highlighter.pas"/>
         <UnitName Value="Codebot.Controls.Highlighter"/>
-      </Item7>
-      <Item8>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.pas"/>
         <UnitName Value="Codebot.Controls"/>
-      </Item8>
-      <Item9>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.scrolling.pas"/>
         <UnitName Value="Codebot.Controls.Scrolling"/>
-      </Item9>
-      <Item10>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.sliders.pas"/>
         <UnitName Value="Codebot.Controls.Sliders"/>
-      </Item10>
-      <Item11>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.tooltips.pas"/>
         <UnitName Value="Codebot.Controls.Tooltips"/>
-      </Item11>
-      <Item12>
+      </Item>
+      <Item>
         <Filename Value="codebot.debug.pas"/>
         <UnitName Value="Codebot.Debug"/>
-      </Item12>
-      <Item13>
+      </Item>
+      <Item>
         <Filename Value="codebot.forms.floating.pas"/>
         <UnitName Value="Codebot.Forms.Floating"/>
-      </Item13>
-      <Item14>
+      </Item>
+      <Item>
         <Filename Value="codebot.forms.management.pas"/>
         <UnitName Value="Codebot.Forms.Management"/>
-      </Item14>
-      <Item15>
+      </Item>
+      <Item>
         <Filename Value="codebot.forms.popup.pas"/>
         <UnitName Value="Codebot.Forms.Popup"/>
-      </Item15>
-      <Item16>
+      </Item>
+      <Item>
         <Filename Value="codebot.forms.widget.pas"/>
         <UnitName Value="Codebot.Forms.Widget"/>
-      </Item16>
-      <Item17>
+      </Item>
+      <Item>
         <Filename Value="codebot.input.hotkeys.pas"/>
         <UnitName Value="Codebot.Input.Hotkeys"/>
-      </Item17>
-      <Item18>
+      </Item>
+      <Item>
         <Filename Value="codebot.input.mousemonitor.pas"/>
         <UnitName Value="Codebot.Input.MouseMonitor"/>
-      </Item18>
-      <Item19>
+      </Item>
+      <Item>
         <Filename Value="codebot.interop.linux.netwm.pas"/>
         <UnitName Value="Codebot.Interop.Linux.NetWM"/>
-      </Item19>
-      <Item20>
+      </Item>
+      <Item>
         <Filename Value="codebot_controls.lpk"/>
         <Type Value="Text"/>
-      </Item20>
-      <Item21>
+      </Item>
+      <Item>
         <Filename Value="codebotcontrolspackage.pas"/>
         <Type Value="Main Unit"/>
         <UnitName Value="CodebotControlsPackage"/>
-      </Item21>
-      <Item22>
+      </Item>
+      <Item>
         <Filename Value="codebot.controls.extras.pas"/>
         <UnitName Value="Codebot.Controls.Extras"/>
-      </Item22>
-      <Item23>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.pas"/>
         <UnitName Value="Codebot.Graphics"/>
-      </Item23>
-      <Item24>
+      </Item>
+      <Item>
         <Filename Value="codebot.platform.lcl.pas"/>
         <UnitName Value="Codebot.Platform.LCL"/>
-      </Item24>
-      <Item25>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.linux.surfacecairo.pas"/>
         <UnitName Value="Codebot.Graphics.Linux.SurfaceCairo"/>
-      </Item25>
-      <Item26>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.windows.imagebitmap.pas"/>
         <UnitName Value="Codebot.Graphics.Windows.ImageBitmap"/>
-      </Item26>
-      <Item27>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.windows.interfacedbitmap.pas"/>
         <UnitName Value="Codebot.Graphics.Windows.InterfacedBitmap"/>
-      </Item27>
-      <Item28>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.windows.surfaced2d.pas"/>
         <UnitName Value="Codebot.Graphics.Windows.SurfaceD2D"/>
-      </Item28>
-      <Item29>
+      </Item>
+      <Item>
         <Filename Value="codebot.forms.colordialog.pas"/>
         <UnitName Value="Codebot.Forms.ColorDialog"/>
-      </Item29>
-      <Item30>
+      </Item>
+      <Item>
         <Filename Value="codebot.graphics.macos.surfacequartz.pas"/>
         <UnitName Value="Codebot.Graphics.MacOS.SurfaceQuartz"/>
-      </Item30>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.calendar.pas"/>
+        <UnitName Value="Codebot.Controls.Calendar"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.inspector.pas"/>
+        <UnitName Value="Codebot.Controls.Inspector"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.inspector.editors.pas"/>
+        <UnitName Value="Codebot.Controls.Inspector.Editors"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.coloredit.pas"/>
+        <UnitName Value="Codebot.Controls.ColorEdit"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.inspector.properties.pas"/>
+        <UnitName Value="Codebot.Controls.Inspector.Properties"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.controls.panes.pas"/>
+        <UnitName Value="Codebot.Controls.Panes"/>
+      </Item>
     </Files>
-    <CompatibilityMode Value="True"/>
-    <RequiredPkgs Count="2">
-      <Item1>
+    <RequiredPkgs>
+      <Item>
         <PackageName Value="codebot"/>
-      </Item1>
-      <Item2>
+      </Item>
+      <Item>
         <PackageName Value="LCL"/>
-      </Item2>
+      </Item>
     </RequiredPkgs>
     <UsageOptions>
       <UnitPath Value="$(PkgOutDir)"/>

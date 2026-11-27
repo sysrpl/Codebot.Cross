@@ -36,7 +36,7 @@
         </CompilerMessages>
       </Other>
     </CompilerOptions>
-    <Files Count="35">
+    <Files Count="37">
       <Item1>
         <Filename Value="codebot.animation.pas"/>
         <UnitName Value="Codebot.Animation"/>
@@ -179,6 +179,14 @@
         <Filename Value="codebot.binding.pas"/>
         <UnitName Value="Codebot.Binding"/>
       </Item35>
+      <Item36>
+        <Filename Value="codebot.networking.websocket.pas"/>
+        <UnitName Value="Codebot.Networking.WebSocket"/>
+      </Item36>
+      <Item37>
+        <Filename Value="codebot.networking.devtools.pas"/>
+        <UnitName Value="Codebot.Networking.DevTools"/>
+      </Item37>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

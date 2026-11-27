@@ -448,9 +448,11 @@ function StrBeginsWith(const S, SubStr: string; IgnoreCase: Boolean = False): Bo
 function StrEndsWith(const S, SubStr: string; IgnoreCase: Boolean = False): Boolean;
 { Returns a string of a given length filled with one repeating character [group string] }
 function StrOf(C: Char; Len: Integer): string;
-{ Returns a string made to fit a given length padded on the left with a character [group string] }
+{ Returns a string made to fit a given length, aligned to the left by adding
+  characters on its right, or cut to its first Len characters [group string] }
 function StrPadLeft(const S: string; C: Char; Len: Integer): string;
-{ Returns a string made to fit a given length padded on the right with a character [group string] }
+{ Returns a string made to fit a given length, aligned to the right by adding
+  characters on its left, or cut to its last Len characters [group string] }
 function StrPadRight(const S: string; C: Char; Len: Integer): string;
 { Returns a string surrounded by quotes if it contains whitespace [group string] }
 function StrQuote(const S: string): string;
@@ -605,9 +607,11 @@ type
     function EndsWith(const SubStr: string; IgnoreCase: Boolean = False): Boolean; overload;
     { Returns true if a string end with any substring while optionally ignoring case }
     function EndsWith(const SubStrs: StringArray; IgnoreCase: Boolean = False): Boolean; overload;
-    { Returns a string made to fit a given length padded on the left with a character }
+    { Returns a string made to fit a given length, aligned to the left by adding
+      characters on its right }
     function PadLeft(C: Char; Len: Integer): string;
-    { Returns a string made to fit a given length padded on the right with a character }
+    { Returns a string made to fit a given length, aligned to the right by adding
+      characters on its left }
     function PadRight(C: Char; Len: Integer): string;
     { Returns a string surrounded by quotes if it contains whitespace }
     function Quote: string;
@@ -655,6 +659,26 @@ type
     function Month: Word;
     { Return the day portion of the date }
     function Day: Word;
+    { Returns the first moment of the day }
+    function StartOfDay: TDateTime;
+    { Returns the last millisecond of the day }
+    function EndOfDay: TDateTime;
+    { Returns the first day of the month }
+    function FirstOfMonth: TDateTime;
+    { Returns the fifteenth day of the month }
+    function MiddleOfMonth: TDateTime;
+    { Returns the last millisecond of the last day of the month }
+    function LastOfMonth: TDateTime;
+    { Returns the first day of the month before }
+    function PrevMonth: TDateTime;
+    { Returns the first day of the month after }
+    function NextMonth: TDateTime;
+    { Returns the number of whole days until a later date, which is negative if
+      the date given comes before }
+    function DaysUntil(const Last: TDateTime): Integer;
+    { Returns the number of months since the year zero, which can be turned back
+      into a date using MonthsToDate }
+    function ToMonths: Integer;
   end;
 
 { TStringsHelper adds methods to the TStrings class }
@@ -677,6 +701,11 @@ function Now: TDateTime;
 { Returns the current time of day }
 
 procedure NowTime(out Hour, Min, Sec, MSec: Word);
+
+{ Returns the first day of a month counted from the year zero, the reverse of
+  TDateTime.ToMonths }
+
+function MonthsToDate(Months: Integer): TDateTime;
 {$endregion}
 
 {$region file management routines}
@@ -2124,6 +2153,9 @@ var
   Pos: Integer;
   I: Integer;
 begin
+  { The result may be the variable it is assigned to, holding what it held
+    before, so it starts empty }
+  Result := Default(StringArray);
   if S.Length < 1 then
     Exit;
   if Separator.Length < 1 then
@@ -2292,8 +2324,6 @@ var
 begin
   Result := '';
   I := Length(S);
-  if I < 1 then
-    Exit;
   if Len < 1 then
     Exit;
   if I > Len then
@@ -2310,9 +2340,11 @@ var
 begin
   Result := '';
   I := Length(S);
+  if Len < 1 then
+    Exit;
   if I > Len then
   begin
-    Result := Copy(S, Len - I, Len);
+    Result := Copy(S, I - Len + 1, Len);
     Exit;
   end;
   Result := StrOf(C,  Len - I) + S;
@@ -2843,6 +2875,9 @@ var
   W: string;
   C, I: Integer;
 begin
+  { The result may be the variable it is assigned to, holding what it held
+    before, so it starts empty }
+  Result := Default(StringArray);
   if MaxColumns < 1 then
     MaxColumns := High(Integer);
   W := '';
@@ -3049,6 +3084,87 @@ var
 begin
   DecodeDate(Self, Y, M, D);
   Result := D;
+end;
+
+function TDateTimeHelper.StartOfDay: TDateTime;
+begin
+  Result := Trunc(Self);
+end;
+
+function TDateTimeHelper.EndOfDay: TDateTime;
+begin
+  { ComposeDateTime is used because adding a time to a date before 30 December
+    1899, whose day number is negative, would move it back instead of forward }
+  Result := ComposeDateTime(Trunc(Self), EncodeTime(23, 59, 59, 999));
+end;
+
+function TDateTimeHelper.FirstOfMonth: TDateTime;
+var
+  Y, M, D: Word;
+begin
+  DecodeDate(Self, Y, M, D);
+  Result := EncodeDate(Y, M, 1);
+end;
+
+function TDateTimeHelper.MiddleOfMonth: TDateTime;
+var
+  Y, M, D: Word;
+begin
+  DecodeDate(Self, Y, M, D);
+  Result := EncodeDate(Y, M, 15);
+end;
+
+function TDateTimeHelper.LastOfMonth: TDateTime;
+begin
+  Result := ComposeDateTime(NextMonth - 1, EncodeTime(23, 59, 59, 999));
+end;
+
+function TDateTimeHelper.PrevMonth: TDateTime;
+var
+  Y, M, D: Word;
+begin
+  DecodeDate(Self, Y, M, D);
+  if M = 1 then
+  begin
+    M := 12;
+    Dec(Y);
+  end
+  else
+    Dec(M);
+  Result := EncodeDate(Y, M, 1);
+end;
+
+function TDateTimeHelper.NextMonth: TDateTime;
+var
+  Y, M, D: Word;
+begin
+  DecodeDate(Self, Y, M, D);
+  if M = 12 then
+  begin
+    M := 1;
+    Inc(Y);
+  end
+  else
+    Inc(M);
+  Result := EncodeDate(Y, M, 1);
+end;
+
+function TDateTimeHelper.DaysUntil(const Last: TDateTime): Integer;
+begin
+  Result := Trunc(Last - Self);
+end;
+
+function TDateTimeHelper.ToMonths: Integer;
+var
+  Y, M, D: Word;
+begin
+  DecodeDate(Self, Y, M, D);
+  Result := Y * 12 + M - 1;
+end;
+
+function MonthsToDate(Months: Integer): TDateTime;
+begin
+  Result := EncodeDate(Months div 12, Months mod 12 + 1, 1);
 end;
 
 function Now: TDateTime;

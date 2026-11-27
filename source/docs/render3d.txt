@@ -1,0 +1,487 @@
+Rendering 3D with Codebot
+=========================
+
+How to draw lit 3D shapes with smooth shading and shadows using OpenGL and
+the Codebot render packages, with widgets and text drawn over the scene.
+Everything here is in use in the Jolt joint demo in Projects/Jolted/source,
+which is the working example to copy from:
+
+  scenerender.pas   TSceneRenderer, with the shaders, meshes, joint rods,
+                    and shadows, and TSceneCamera
+  main.pas          TJoltScene, the window, dialog, info panel, code panel,
+                    camera keys, and mouse
+  scenephysics.pas  The physics, described in physics3d.txt
+
+Keep those three apart: the scene unit manages the window, widgets, and
+input, the render unit draws, and the physics unit simulates. The render
+unit reads the physics, through the items and links of TPhysicsWorld, and
+never changes it.
+
+
+Units and packages
+------------------
+
+A 3D scene uses the packages codebot, codebot_render, and
+codebot_render_sdl, and these units:
+
+  Codebot.System            Float, which is Single, TArrayList, and the
+                            thread setup. It must be the first unit of a
+                            program, or it stops with runtime error 211.
+  Codebot.Geometry          TVec2, TVec3, TVec4, TQuaternion, and TMatrix4x4
+  Codebot.OpenGL            The OpenGL functions and constants
+  Codebot.Render.Contexts   Ctx, the render context, for uniforms, textures,
+                            and state
+  Codebot.Render.Buffers    The vertex buffers
+  Codebot.Render.Shaders    TShaderProgram
+  Codebot.Render.Shadows    TShadowLight, and ShadowLightLighting, the GLSL
+                            which reads its shadows
+  Codebot.Render.Graphics   The canvas, IFont, and IBackBuffer
+  Codebot.Render.Scenes     TScene, SceneLogicStep, and the input arguments
+  Codebot.Render.Scenes.Widgets
+                            TWidgetScene, a scene with widgets
+  Codebot.Render.Widgets    TWindow, TLabel, TSpinBox, TCheckBox,
+                            TPushButton, THBox, TGlyphButton,
+                            TPerformanceGraph, and TContainerWidget
+  Codebot.Render.Widgets.Themes
+                            The themes, such as TArcDarkTheme
+  Codebot.Render.Widgets.Custom
+                            TMarkDownLabel
+  Codebot.Hardware          TSceneButton, the mouse buttons
+  Codebot.Platform          The VK_ key codes
+  Codebot.Render.Application
+                            Application.Run(TSceneClass), used by the program
+
+Codebot.Geometry uses Codebot.Graphics.Types, which uses GraphType from
+LazUtils, not the LCL. A unit using the widgets does not use StdCtrls, so
+TLabel and TCheckBox are the Codebot widgets.
+
+
+The scene
+---------
+
+A widget scene is a TWidgetScene run with Application.Run(TMyScene).
+Everything runs on the thread which calls Run: window events, widget events,
+Logic, and Render.
+
+  Assets      The program needs an assets/fonts folder beside it. The theme
+              loads Ubuntu-R.ttf, glyph buttons use
+              materialdesignicons-webfont.ttf, TMarkDownLabel uses the
+              NotoSans regular, bold, italic, and bold italic fonts and
+              DejaVuSansMono for code, and the code panel loads
+              DejaVuSansMono itself. Without the fonts the program stops
+              with an access violation while creating the first widget.
+              Copy the fonts folder of Projects/Demos/JointDemo.
+
+  Context     Initialize, Finalize, and Render run with the OpenGL context
+              current. Logic and the input and widget events do not, so
+              OpenGL objects, such as vertex buffers and shader programs,
+              are only created and freed in Initialize, Finalize, or Render.
+              Build the triangles of a mesh anywhere, then make its vertex
+              buffer the first time it is drawn. To rebuild or free buffers
+              in response to a widget, set a flag and act on it at the start
+              of Render, as the demo does when a setup is chosen, since
+              freeing the bodies of a setup frees their buffers.
+
+  Order       Initialize creates the renderer before the physics, and
+              Finalize frees the physics before the renderer, as the meshes
+              of the bodies are freed with the physics while the context is
+              still current.
+
+  Logic       Logic runs once for every SceneLogicStep, 1/120 of a second,
+              so it is the place for physics and movement, which then always
+              advance by the same amount of time.
+
+  Render      The canvas changes OpenGL state when it draws the widgets, so
+              the 3D drawing starts by turning depth testing on and blending
+              off. It clears the color, depth, and stencil buffers, as the
+              canvas uses the stencil buffer, draws the scene, and turns
+              depth testing off. Then the scene places its panels, draws the
+              code panel on the canvas, and calls WidgetsRender last.
+
+  Input       Input reaches the widgets first. Override DoMouseDown,
+              DoMouseMove, DoMouseUp, DoMouseWheel, DoKeyDown, and DoKeyUp,
+              call inherited, and act only when Args.Handled is still False.
+              Keep keys held down in a set of Byte and act on them in Logic,
+              and always release them in DoKeyUp, even when a widget handled
+              them.
+
+
+Widgets and text over the scene
+-------------------------------
+
+The demo is laid out like Projects/Demos/JointDemo, which is the model for
+dialogs and panels.
+
+  Toolbar     A TPerformanceGraph in Sector 2, the top middle, and an
+              THBox of TGlyphButton in Sector 3, the top right, for
+              fullscreen and exit. Glyph buttons show a character of the
+              Material Design Icons font.
+
+  Dialog      A TWindow with a short TLabel with MaxWidth set, a label and
+              TSpinBox for the joint, a label and TSpinBox for the theme, a
+              TCheckBox to pause, and an THBox with Restart and Close
+              buttons. A spin box takes its Items as a StringArray, its
+              ItemIndex, and an OnChange event, and Indent 1 lines its text
+              up with the labels.
+
+  Themes      DefaultTheme is overridden to make the themes once with
+              NewTheme(Canvas, TArcDarkTheme) and the others, and returns
+              the first. Choosing one sets Widget.Theme. The themes are
+              freed after the inherited Finalize, which frees the widgets
+              using them.
+
+  Info panel  A class TInfoPanel = class(TContainerWidget) end, which keeps
+              the size it is given and is drawn by the theme as a panel. It
+              holds a TMarkDownLabel and is placed every Render, docked 20
+              pixels in from the right, 400 pixels wide, with the label
+              centered and kept inside a 10 pixel margin. TMarkDownLabel
+              takes markdown with #, ##, lists, bold, italic, and inline
+              code.
+
+  Code panel  Text drawn straight on the canvas, at the bottom middle in
+              screen pixels. The canvas draws in the space of the widgets,
+              so the drawing is put between two calls of
+              (Canvas as IBackBuffer).Flip(Width, Height), with
+              Canvas.Matrix.Identity set first. The font is loaded in
+              Initialize with Canvas.LoadFont('code',
+              Context.GetAssetFile('fonts/DejaVuSansMono.ttf')). Lines are
+              measured with Canvas.MeasureText, a rounded rectangle is
+              filled with NewColorF(0, 0, 0, 0.6), and each line is drawn
+              with Canvas.DrawText, comment lines in green.
+
+
+Geometry
+--------
+
+  Vectors     TVec3 has the fields X, Y, and Z, and is made with
+              Vec3(X, Y, Z). It has the operators +, -, unary -, and * and /
+              by a Float, and the methods Cross, Dot, Distance, which is its
+              length, and Normalize, which changes it in place. TVec4 has X,
+              Y, Z, and W.
+
+  Rotations   TQuaternion has its fields in X, Y, Z, W order, the same as
+              Jolt. TMatrix4x4(Q) turns it into a rotation matrix and
+              assigning a matrix to a quaternion goes the other way, both
+              the same as Jolt. A rotation by an angle around an axis is
+              (Axis * sin(Angle / 2), cos(Angle / 2)), which the demo makes
+              with its own AxisAngle function.
+
+  Matrices    TMatrix4x4 holds 16 floats in column major order, the layout
+              of OpenGL and Jolt, as M[Column, Row], with the translation in
+              M[3, 0], M[3, 1], and M[3, 2]. A matrix from Jolt, such as
+              TBody.WorldTransform, is a model matrix as it is.
+
+                - A * B is the usual product, so B is applied first.
+                - Matrix * TVec3 transforms a point, adding the translation.
+                - Invert changes a matrix in place into its inverse, which
+                  turns a world point into a point relative to a body.
+                - Translate, Scale, and Rotate multiply on the right, so
+                  building the projection, then the view, then the model
+                  gives P * V * M.
+                - Rotate takes degrees. Its X and Y rotations turn the usual
+                  way, but its Z rotation turns the other way.
+                - Perspective(FieldOfView, Aspect, Near, Far) sets a
+                  projection from a vertical field of view in degrees.
+                - Ortho(Left, Right, Top, Bottom, Near, Far) sets an
+                  orthographic projection, with Top before Bottom.
+                - LookAt(Eye, Center, Up) sets a whole view matrix.
+
+  Camera      A camera is a position with a yaw and a pitch in degrees, a
+              field of view of 60 degrees, and near and far planes at 0.1
+              and 500 meters. Its projection and view matrix is
+
+                Perspective(FieldOfView, Width / Height, NearPlane, FarPlane)
+                Rotate(Pitch, 0, 0)
+                Rotate(0, Yaw, 0)
+                Translate(-Eye.X, -Eye.Y, -Eye.Z)
+
+              and with the angles in radians its directions in world space
+              are
+
+                Forward = (cos(Pitch) sin(Yaw), -sin(Pitch), -cos(Pitch) cos(Yaw))
+                Right   = (cos(Yaw), 0, sin(Yaw))
+                Up      = Right.Cross(Forward)
+
+              Moving the eye along Forward and Right steers with W, A, S,
+              and D, Q and E move down and up, shift moves faster, the wheel
+              moves forward and back, and dragging changes the yaw and the
+              pitch, with the pitch kept between -89 and 89 degrees.
+
+  Picking     The direction from the camera through a pixel X, Y is
+
+                TanY := tan(FieldOfView / 2), TanX := TanY * Width / Height
+                Ray := Forward + Right * ((2 X / Width - 1) * TanX)
+                       + Up * ((1 - 2 Y / Height) * TanY)
+
+              which is one meter long along Forward. A point dragged at the
+              depth D it was picked at, measured along Forward, follows the
+              mouse at Eye + Ray * (D / Ray.Dot(Forward)).
+
+
+Triangles
+---------
+
+The render context starts with back face culling on, and culls triangles
+which are clockwise on screen. Every triangle must be counter clockwise when
+seen from outside, or the outside of a shape is culled and its inside shows
+through, which looks like a shape lit from below.
+
+When a shape is convex with its origin inside it, the winding can be fixed
+as each triangle is added. The face normal is (B - A).Cross(C - A), and if it
+points toward the origin, that is if Face.Dot(A + B + C) < 0, the corners B
+and C are swapped. The corners of a shape can then be listed in any order.
+AddTriangle, AddQuad, AddSmoothTriangle, and AddSmoothQuad in
+scenerender.pas do this.
+
+A face which does not face away from the origin, such as the side of a gear
+tooth, would be flipped wrongly by that test. AddFacingTriangle and
+AddFacingQuad take the direction the face points instead, and order the
+corners so the face normal points that way.
+
+Each vertex has a normal. Flat triangles give every corner the face normal,
+so edges between faces stay sharp. Smooth triangles give each corner the
+normal of the true surface there, so the light blends across the edges of the
+triangles and a round shape looks round.
+
+  Sphere      A grid of latitudes and longitudes. The normal at a latitude
+              and longitude is N = (cos(Lat) cos(Lon), sin(Lat),
+              cos(Lat) sin(Lon)) and the point is Radius * N. The scene uses
+              24 slices around and 16 bands from pole to pole. The triangles
+              touching a pole have two equal corners and cover nothing, which
+              is harmless.
+
+  Capsule     Two half spheres, one raised by the half height of the middle
+              and one lowered by it, each with normals from its own center,
+              joined by the side of a cylinder.
+
+  Cylinder    The side has the normal (cos(Angle), 0, sin(Angle)) at each
+              vertex. The caps are flat fans of triangles.
+
+  Box, hull   Flat triangles with face normals.
+
+  Floor       A flat square of two triangles at a height of 0. Its origin is
+              on the square, not inside a shape, so its corners are given
+              counter clockwise as seen from above instead of being flipped.
+
+  Teeth       Gears and racks are drawn with teeth which are only for show,
+              from the Teeth of their scene item, while their shapes stay
+              plain cylinders and boxes which never touch. A gear is the
+              outline of its teeth around its axis raised through its
+              thickness, and a rack is a box with a row of teeth on top,
+              both made with AddFacingTriangle. Each tooth reaches a module
+              past the pitch circle or line and 1.25 modules inside it, and
+              is wider at its root than its tip. The pitch circles of
+              meshing gears touch and split the distance between their
+              centers in the ratio of their teeth, and the first tooth of
+              one points into a gap of the other, so their teeth fit into
+              the gaps of each other as their joints turn them. A cylinder
+              turned to stand along z has its tooth angle 0 pointing along
+              x.
+
+  Joints      Each joint link is a rod between its two ends with a ball on
+              each, drawn from one unit cylinder and one unit sphere, 0.04
+              and 0.08 meters in radius. A rod's model matrix has its y axis
+              from one end to the other, scaled to half the length, and x
+              and z axes at right angles scaled to the radius, in the order
+              x cross y = z so its triangles still face out. Scaling x and z
+              alike keeps the side normals right. A grabbed body is drawn
+              joined to the mouse by one more link. The rods and balls are
+              drawn in both passes, so they cast and receive shadows, and
+              their ends are fitted into the shadow map.
+
+The flat triangles of a round shape are up to about 5 millimeters from its
+true surface at the sizes used here, which matters for shadows.
+
+
+Vertex buffers
+--------------
+
+Codebot.Render.Buffers has a vertex record and a buffer for each layout. The
+attributes are bound to fixed locations, which a vertex shader names with
+layout(location = N).
+
+  Buffer                  Record            Attributes
+  TFlatVertexBuffer       TFlatVertex       0 Vertex: TVec2
+  TVertexBuffer           TVertex           0 Vertex: TVec3
+  TColorVertexBuffer      TColorVertex      0 Vertex: TVec3, 1 Color: TVec4
+  TTexVertexBuffer        TTexVertex        0 Vertex: TVec3, 1 TexCoord: TVec2
+  TColorTexVertexBuffer   TColorTexVertex   0 Vertex, 1 TexCoord, 2 Color: TVec4
+  TLitColorVertexBuffer   TLitColorVertex   0 Vertex, 1 Color: TVec3,
+                                            2 Normal: TVec3
+  TSkinVertexBuffer       TSkinVertex       0 Vertex, 1 Normal, 2 TexCoord,
+                                            3 Bones: TVec4, 4 Weights: TVec4
+
+TLitTexVertex, a position, a texture coordinate, and a normal, is declared
+but has no buffer.
+
+Lit shapes of one color use TLitColorVertexBuffer, which was added beside
+TColorVertexBuffer for this. Lit textured meshes use TSkinVertexBuffer with
+the bones and weights left at zero, as the board games do. Use the vertex
+types the library has rather than making new ones.
+
+A buffer is filled once and drawn every frame:
+
+  Mesh := TLitColorVertexBuffer.Create;
+  Mesh.BeginBuffer(vertTriangles, Length(Verts));
+  for I := 0 to Length(Verts) - 1 do
+    Mesh.Add(Verts[I].Vertex, Color, Verts[I].Normal);
+  Mesh.EndBuffer;
+
+The scene keeps the drawing data of each body in the Mesh field of its scene
+item, a TItemMesh with the buffer and the distance to its farthest vertex,
+made the first time the body is drawn and freed with the item. Each body is
+given its color when its buffer is made, the color of its kind varied a
+little.
+
+A buffer draws with the program given to SetProgram, which Draw activates
+again, so uniforms set after the program is pushed stay in effect. One buffer
+is drawn by two programs, the shadow program and the screen program, by
+calling SetProgram before each pass.
+
+
+Shaders
+-------
+
+  Creating    TShaderProgram.CreateFromSource(VertexSource, FragmentSource)
+              compiles and links two sources. A #version line matching
+              render.inc is added, so the sources leave it out. Check Valid
+              and raise ErrorString if it is False.
+
+  Uniforms    Ctx.GetUniform(Program.Handle, Name, Location) finds a uniform,
+              once, in Initialize. Ctx.SetUniform(Location, Value) sets it
+              between Program.Push and Program.Pop, with overloads for
+              Integer, Float, Boolean, TVec2, TVec3, TVec4, and TMatrix4x4.
+              An expression such as I + 1 matches more than one overload, so
+              it is cast, as in Integer(I + 1).
+
+  Textures    A sampler uniform is set once to its texture slot.
+              Ctx.PushTexture(Texture, Slot) binds a texture to a slot while
+              drawing and Ctx.PopTexture unbinds it.
+
+  ES          On the Raspberry Pi shaders are compiled as OpenGL ES. A
+              fragment shader starts with precision mediump float, so the
+              position in the shadow map is passed as highp vec4.
+              ShadowLightLighting gives sampler2DShadow its precision and
+              works in high precision itself.
+
+The scene uses two programs.
+
+The body program draws with Blinn-Phong shading worked out for each pixel.
+Its vertex shader reads the position, color, and normal of
+TLitColorVertexBuffer, and passes on the world position, the world normal,
+the color, and the position in the shadow map. The world normal is
+mat3(model) * normal, as the model matrix only rotates and moves, except for
+the rods and balls, which are scaled alike across their sides. Its uniforms
+are
+
+  mvp           projection * view * model
+  model         the model matrix
+  lightMatrix   the ShadeMatrix of the light
+  light         the direction toward the light in world space
+  camera        the position of the camera in world space
+  shadowMap     the shadow map, in the light's MapSlot
+  shadowDepths, shadowSpread, shadowReach
+                declared by ShadowLightLighting and set by the light, given
+                the program with AddProgram
+  sleeping      true for a body Jolt has put to sleep, drawn in gray. Static
+                bodies are never drawn as sleeping, and the joint demo never
+                lets its bodies sleep.
+
+With n the normal, v the direction toward the camera, h =
+normalize(light + v), and lit = shadowLit(shadowMap, shadowCoord), 1 in
+light and 0 in shadow:
+
+  diffuse  = max(dot(n, light), 0)
+  specular = pow(max(dot(n, h), 0), 48), or 0 where diffuse is 0
+  color    = base * (0.3 + 0.7 * diffuse * lit) + 0.5 * specular * lit
+
+The shadow program only places the vertices in the shadow map, with lightMvp
+the light's Matrix times the model matrix:
+
+  layout(location = 0) in vec3 position;
+  uniform mat4 lightMvp;
+  void main() {
+    gl_Position = lightMvp * vec4(position, 1.0);
+  }
+
+Its fragment shader writes any color, as only the depth is kept.
+
+
+Shadows
+-------
+
+Shadows come from one TShadowLight of Codebot.Render.Shadows, made in the
+renderer's constructor and freed in its destructor. Its unit doc describes
+every option, and Projects/Games/BoardGames/docs/shadows-technique.txt
+explains how the shadows are made and how to choose the options.
+
+  The light   It shines along LightDirection from LightDistance (50 meters)
+              away, with the floor, at height 0 facing up, as the lowest
+              surface which receives shadows. Soft shadows are on, except
+              where the build has none (the Raspberry Pi).
+
+  Each frame  BeginFit, then AddCaster for every body but the floor (the box
+              of its triangles, measured when its buffer is made, placed by
+              its model) and for every rod and ball of the joints (a unit
+              cylinder and a unit sphere, -1 to 1). Fit with the camera's
+              matrix fits the map to the casters, cut to what the camera can
+              see out to ShadowDistance (60 meters), at least LeastLightHalf
+              (0.25 meters) from its middle to its sides and rounded up in
+              steps of LightStep (0.25 meters). If StartRecording returns
+              True, every body but the floor and the joints are drawn with
+              the shadow program and lightMvp the light's Matrix times the
+              model, then StopRecording. Bind binds the map, the bodies are
+              drawn with lightMatrix the light's ShadeMatrix, and Unbind.
+
+  Softness    The Shadow softness slider of the Joints dialog sets the
+              light's Reach, the widest soft edge in texels, from
+              LeastShadowReach to MostShadowReach.
+
+  Switch      Shift F11 sets the renderer's Shadows, the light's Enabled,
+              to False and back. With it off nothing is recorded and
+              ShadeMatrix sends every point outside the map, so all is lit.
+
+Approaches which were tried and do not work:
+
+  - Fitting only to the bodies and joint ends in view, each tested on its
+    own. A rod whose ends were out of view, but which crossed the view or
+    whose shadow did, was left out and its shadow cut off.
+  - Fitting to every caster whatever the camera sees. No shadow is lost,
+    but close to the floor each texel covers many pixels and shadows are
+    jagged.
+
+  - One map fixed over the whole floor wastes its texels on places out of
+    view, so close shadows are blocky.
+  - A larger map only halves the blockiness, for four times the memory.
+  - Cascades, a map for each slice of the view by depth, need a pass for
+    each, and are not needed when the map is fitted to the bodies.
+  - Fitting to where the whole view meets the bounds of all bodies leaves
+    the map tens of meters wide, because the view is wide, so close shadows
+    are jagged.
+  - Turning a disk of lookups by a random angle at each pixel hides steps
+    but leaves grain on round lit surfaces.
+  - An offset along the normal in meters, rather than in texels, only suits
+    one size of map.
+  - An offset along the normal in texels, larger as the surface turns from
+    the light, with the four by four grid of lookups. It was replaced by
+    the slope push and the bell filter, to match the board games. The
+    first version is in source/backup/scenerender.pas.
+
+
+Starting a new 3D scene
+-----------------------
+
+  1. Make a TWidgetScene and run it with Application.Run. List
+     Codebot.System first in the program.
+  2. Copy the assets/fonts folder of Projects/Demos/JointDemo beside the
+     program.
+  3. In Initialize create the shaders, look up their uniforms, create the
+     TShadowLight and give it the programs which read its shadows, and then
+     create the physics. Free them the other way
+     around in Finalize.
+  4. Build the triangles of each shape with outward winding and normals,
+     and fill a TLitColorVertexBuffer the first time it is drawn.
+  5. Step the physics in Logic by SceneLogicStep.
+  6. In Render, read each body's WorldTransform once, add the casters to
+     the light and fit it, draw the shadow pass and the screen pass, turn depth testing off, draw
+     any canvas text between two Flip calls, and call WidgetsRender last.

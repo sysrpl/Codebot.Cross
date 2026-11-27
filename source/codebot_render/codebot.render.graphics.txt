@@ -5,7 +5,7 @@ The Codebot.Render.Graphics unit gives you ICanvas, which draws smooth antialias
 | IPen | Strokes paths. |
 | ISolidBrush, ILinearGradientBrush, IRadialGradientBrush, IBoxGradientBrush, IBitmapBrush | Fill paths with a color, a gradient, or an image. |
 | IFont | Describes how text is drawn. |
-| IBitmap | An image. IRenderBitmap is an image you can draw into. |
+| IBitmap | An image. IRenderBitmap is an image you can draw into. Images repeat beyond their edges so a bitmap brush can tile them; pass Repeating as False to LoadBitmap or LoadBitmapAsset for an image drawn once whose color runs to its edges, or a thin line of the opposite edge shows along each edge. NewBitmapTexture makes an image which shows an OpenGL texture drawn outside of the canvas, such as a scene rendered in three dimensions into a texture buffer, so the canvas can draw it; the texture is not owned by the canvas and may be drawn into again each frame. |
 | ISprite | Draws one cell of a sprite sheet. |
 | ITextWriter | Writes formatted text over several lines. |
 | IMatrix | A 2D transform. |

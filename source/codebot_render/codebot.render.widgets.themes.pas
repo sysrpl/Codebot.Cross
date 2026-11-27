@@ -6,6 +6,7 @@ unit Codebot.Render.Widgets.Themes;
 interface
 
 uses
+  Math,
   Codebot.System,
   Codebot.Graphics.Types,
   Codebot.Render.Graphics,
@@ -139,6 +140,8 @@ type
     procedure RenderHint(Widget: TWidget; Opacity: Float); override;
     function CalcTextHeight: Float; override;
     function CalcTextWidth(Widget: TWidget; const Text: string): Float; override;
+    { The default font is the font for text }
+    function DefaultFont: IFont; override;
     { By default the close button is a square at the right of the title bar }
     function CalcCloseRect(Window: TWindow): TRectF; override;
     procedure PushMatrix(Matrix: IMatrix); override;
@@ -409,6 +412,68 @@ type
     function CalcCloseRect(Window: TWindow): TRectF; override;
   end;
 
+{ TCasinoDecoTheme dresses the widgets as an art deco casino at midnight.
+
+  Nothing is round cornered. Panels have their corners cut off at an angle,
+  and are midnight navy outlined in a double line of brass. The title of a
+  window is set in brass over a dark header filled with fine sunburst rays,
+  between two mint stars, and the header is closed below by a brass rule
+  with a diamond at its middle. The close button is a cut cornered tile
+  which turns coral under the mouse.
+
+  Push buttons are coral raffle tickets, notched at each end with a line of
+  perforation inside. Glyph buttons are emerald casino chips with spots of
+  ivory around their rim and the glyph in navy on an ivory inlay, which turn
+  coral when they are down. A toolbar
+  is a cut cornered bar of navy and brass. A check box is a diamond which is
+  filled with mint when it is checked, or a chip when it is round.
+
+  Lists, grids, edits, and memos are deep navy with brass edges, and what is
+  selected in them is emerald. Text is ivory and set in Acme, Acme_regular.ttf in
+  the fonts folder of the assets. }
+
+  TCasinoDecoTheme = class(TCanvasTheme)
+  private
+    FBrush: ILinearGradientBrush;
+    function Palette(Widget: TWidget; Color: TThemeColor): LongWord;
+    procedure FillGradient(Widget: TWidget; const R: TRectF; Top, Bottom: LongWord);
+    procedure DrawShadow(const R: TRectF; Cut, Offset, Alpha: Float);
+    procedure DrawPanel(Widget: TWidget; const R: TRectF; Cut: Float);
+    procedure DrawChip(Widget: TWidget; X, Y, Radius: Float; Face: LongWord;
+      Inlay: Boolean = False);
+    procedure DrawRays(Widget: TWidget; const R: TRectF);
+  protected
+    function FontSize: Float; override;
+    function GlyphSize: Float; override;
+    function TitleSize: Float; override;
+    procedure Init(Canvas: ICanvas); override;
+    procedure DrawEdit(Widget: TEdit); override;
+    procedure DrawMemo(Widget: TMemo); override;
+    procedure DrawListFrame(Widget: TWidget; out TextColor, SelectColor,
+      SelectTextColor: TColorF); override;
+    procedure DrawScrollBar(Widget: TWidget; const Track, Thumb: TRectF;
+      Horizontal: Boolean); override;
+    procedure DrawHeaderCell(Grid: TScrollGrid; const Rect: TRectF; Col: Integer;
+      Hot, Pressed: Boolean); override;
+    procedure DrawButton(Widget: TPushButton); override;
+    procedure DrawGlyphButton(Widget: TGlyphButton); override;
+    procedure DrawGlyphImage(Widget: TGlyphImage); override;
+    procedure DrawCheckBox(Widget: TCheckBox); override;
+    procedure DrawSlider(Widget: TSlider); override;
+    procedure DrawSpinBox(Widget: TSpinBox); override;
+    procedure PostDrawSpinBox(Widget: TSpinBox); override;
+    procedure DropColors(Widget: TSpinBox; out Frame, Back, Hot, Text,
+      HotText: TColorF); override;
+    procedure DrawLabel(Widget: TLabel); override;
+    procedure DrawWindow(Widget: TWindow); override;
+    procedure DrawClose(Window: TWindow; const Rect: TRectF; Hot, Pressed: Boolean); override;
+    procedure DrawContainer(Widget: TContainerWidget); override;
+  public
+    function CalcColor(Widget: TWidget; Color: TThemeColor): TColorF; override;
+    function CalcSize(Widget: TWidget; Part: TThemePart): TSizeF; override;
+    function CalcCloseRect(Window: TWindow): TRectF; override;
+  end;
+
 { Create a theme of a class which draws on a canvas }
 function NewTheme(Canvas: ICanvas; ThemeClass: TThemeClass): TTheme;
 
@@ -451,6 +516,11 @@ end;
 function TCanvasTheme.Scaled(const Size: TSizeF): TSizeF;
 begin
   Result := NewPointF(Size.X * Canvas.TextScale, Size.Y * Canvas.TextScale);
+end;
+
+function TCanvasTheme.DefaultFont: IFont;
+begin
+  Result := FFont;
 end;
 
 function TCanvasTheme.MeasureText(Font: IFont; const Text: string): TPointF;
@@ -500,7 +570,10 @@ begin
   else if Widget is TGlyphButton then
   begin
     F := Glyph;
-    F.Color := CalcColor(Widget, colorText);
+    if TGlyphButton(Widget).Colored then
+      F.Color := TGlyphButton(Widget).GlyphColor
+    else
+      F.Color := CalcColor(Widget, colorText);
   end
   else if Widget is TGlyphImage then
   begin
@@ -1950,6 +2023,10 @@ begin
 	R := Widget.ItemRect(-1);
   if R.Empty then
   	Exit;
+  { A word wrapped label leaves the shared font laid out from its top, so the
+    items are centered in their rows again here }
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
   Canvas.Rect(R);
   Canvas.Fill(ARGB($40000000));
 	R.Inflate(-1, -1);
@@ -2648,6 +2725,10 @@ begin
 	R := Widget.ItemRect(-1);
   if R.Empty then
   	Exit;
+  { A word wrapped label leaves the shared font laid out from its top, so the
+    items are centered in their rows again here }
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
   Canvas.Rect(R);
   Canvas.Fill(colorBlack);
 	R.Inflate(-1, -1);
@@ -3277,6 +3358,10 @@ begin
 	R := Widget.ItemRect(-1);
   if R.Empty then
   	Exit;
+  { A word wrapped label leaves the shared font laid out from its top, so the
+    items are centered in their rows again here }
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
   Canvas.Rect(R);
   Canvas.Fill(ARGB($40000000));
 	R.Inflate(-1, -1);
@@ -3674,6 +3759,10 @@ begin
   R := Widget.ItemRect(-1);
   if R.Empty then
     Exit;
+  { A word wrapped label leaves the shared font laid out from its top, so the
+    items are centered in their rows again here }
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
   Canvas.Rect(R);
   Canvas.Fill(CalcColor(Widget, colorDarkShadow));
   R.Inflate(-1, -1);
@@ -4722,6 +4811,837 @@ begin
     Canvas.RoundRect(R, R.Width / 2);
   end;
   Canvas.Fill(Shade(Widget, $000000, 0.35));
+end;
+
+{ The casino deco theme }
+
+const
+  { The colors of the casino as $RRGGBB }
+  DecoNavy = $13283A;
+  DecoNavyDeep = $0B1A27;
+  DecoNavyLight = $21425C;
+  DecoEmerald = $10916F;
+  DecoEmeraldLight = $2BB98F;
+  DecoEmeraldDark = $0A6650;
+  DecoBrass = $D9B66A;
+  DecoBrassLight = $F3DC9C;
+  DecoBrassDark = $9C7A33;
+  DecoCoral = $FF6B5B;
+  DecoCoralLight = $FF9284;
+  DecoCoralDark = $D9473A;
+  DecoIvory = $F6F0E1;
+  DecoMint = $8EE3C2;
+  { The height of the header of a window and of the rule below it }
+  HeaderBand = 40;
+  RuleBand = 6;
+  { How much is cut from the corners of a window }
+  WindowCut = 14;
+  { The size of a glyph button, the ivory inlay in the middle of its chip as
+    a part of the radius of the chip, and the size of its glyph, which fits
+    inside the inlay }
+  ChipButton = 40;
+  ChipInlay = 0.66;
+  ChipGlyph = 19;
+
+{ The shapes of the theme are drawn as paths on a canvas, and are filled or
+  stroked by the caller }
+
+{ A rectangle with each corner cut off at an angle by Cut }
+
+procedure PathChamfer(Canvas: ICanvas; const R: TRectF; Cut: Float);
+begin
+  Cut := Min(Cut, Min(R.Width, R.Height) / 2);
+  Canvas.MoveTo(R.Left + Cut, R.Top);
+  Canvas.LineTo(R.Right - Cut, R.Top);
+  Canvas.LineTo(R.Right, R.Top + Cut);
+  Canvas.LineTo(R.Right, R.Bottom - Cut);
+  Canvas.LineTo(R.Right - Cut, R.Bottom);
+  Canvas.LineTo(R.Left + Cut, R.Bottom);
+  Canvas.LineTo(R.Left, R.Bottom - Cut);
+  Canvas.LineTo(R.Left, R.Top + Cut);
+  Canvas.ClosePath;
+end;
+
+{ A raffle ticket, a rectangle with cut corners and a round notch in the
+  middle of each end }
+
+procedure PathTicket(Canvas: ICanvas; const R: TRectF; Cut, Notch: Float);
+var
+  M: Float;
+begin
+  M := R.MidPoint.Y;
+  Canvas.MoveTo(R.Left + Cut, R.Top);
+  Canvas.LineTo(R.Right - Cut, R.Top);
+  Canvas.LineTo(R.Right, R.Top + Cut);
+  Canvas.LineTo(R.Right, M - Notch);
+  Canvas.QuadTo(R.Right - Notch, M - Notch, R.Right - Notch, M);
+  Canvas.QuadTo(R.Right - Notch, M + Notch, R.Right, M + Notch);
+  Canvas.LineTo(R.Right, R.Bottom - Cut);
+  Canvas.LineTo(R.Right - Cut, R.Bottom);
+  Canvas.LineTo(R.Left + Cut, R.Bottom);
+  Canvas.LineTo(R.Left, R.Bottom - Cut);
+  Canvas.LineTo(R.Left, M + Notch);
+  Canvas.QuadTo(R.Left + Notch, M + Notch, R.Left + Notch, M);
+  Canvas.QuadTo(R.Left + Notch, M - Notch, R.Left, M - Notch);
+  Canvas.LineTo(R.Left, R.Top + Cut);
+  Canvas.ClosePath;
+end;
+
+{ A diamond filling a square about X and Y }
+
+procedure PathLozenge(Canvas: ICanvas; X, Y, Radius: Float);
+begin
+  Canvas.MoveTo(X, Y - Radius);
+  Canvas.LineTo(X + Radius, Y);
+  Canvas.LineTo(X, Y + Radius);
+  Canvas.LineTo(X - Radius, Y);
+  Canvas.ClosePath;
+end;
+
+{ A star with five points }
+
+procedure PathStar(Canvas: ICanvas; X, Y, Radius: Float);
+var
+  A, R: Float;
+  I: Integer;
+begin
+  for I := 0 to 9 do
+  begin
+    A := -Pi / 2 + I * Pi / 5;
+    if I mod 2 = 0 then
+      R := Radius
+    else
+      R := Radius * 0.42;
+    if I = 0 then
+      Canvas.MoveTo(X + Cos(A) * R, Y + Sin(A) * R)
+    else
+      Canvas.LineTo(X + Cos(A) * R, Y + Sin(A) * R);
+  end;
+  Canvas.ClosePath;
+end;
+
+{ TCasinoDecoTheme }
+
+function TCasinoDecoTheme.FontSize: Float;
+begin
+  Result := 17;
+end;
+
+function TCasinoDecoTheme.GlyphSize: Float;
+begin
+  Result := 20;
+end;
+
+function TCasinoDecoTheme.TitleSize: Float;
+begin
+  Result := 22;
+end;
+
+procedure TCasinoDecoTheme.Init(Canvas: ICanvas);
+begin
+  inherited Init(Canvas);
+  FBrush := NewBrush(NewPointF(0, 0), NewPointF(0, 10));
+  Font := Canvas.LoadFontAsset('Acme', FontRes + '/Acme_regular.ttf');
+  Font.Size := FontSize;
+  Font.Color := ARGB($FF000000 or DecoIvory);
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
+  Glyph := Canvas.LoadFontAsset('glyph', FontRes + '/materialdesignicons-webfont.ttf');
+  Glyph.Size := GlyphSize;
+  Glyph.Color := ARGB($FF000000 or DecoIvory);
+  Glyph.Align := fontCenter;
+  Glyph.Layout := fontMiddle;
+  { The title is the same face as the text, only larger }
+  Title := Canvas.LoadFontAsset('Acme-Title', FontRes + '/Acme_regular.ttf');
+  Title.Size := TitleSize;
+  Title.Color := ARGB($FF000000 or DecoBrassLight);
+  Title.Align := fontCenter;
+  Title.Layout := fontMiddle;
+end;
+
+{ The theme colors. Disabled widgets fade towards the navy of the panels. }
+
+function TCasinoDecoTheme.Palette(Widget: TWidget; Color: TThemeColor): LongWord;
+begin
+  if Widget.Computed.Enabled then
+    case Color of
+      colorBase: Result := DecoNavy;
+      colorFace: Result := DecoCoral;
+      colorBorder: Result := DecoBrass;
+      colorActive: Result := DecoEmerald;
+      colorPressed: Result := DecoCoralDark;
+      colorSelected: Result := DecoMint;
+      colorHot: Result := DecoCoralLight;
+      colorCaption: Result := DecoNavyDeep;
+      colorTitle: Result := DecoBrassLight;
+      colorText: Result := DecoIvory;
+      colorHighlight: Result := DecoNavyLight;
+      colorShadow: Result := DecoNavyDeep;
+      colorDarkShadow: Result := DecoNavyDeep;
+    else
+      Result := 0;
+    end
+  else
+    case Color of
+      colorBase: Result := DecoNavy;
+      colorFace: Result := $7A5D63;
+      colorBorder: Result := $6E6A5C;
+      colorActive: Result := $2E5A50;
+      colorPressed: Result := $6A4E52;
+      colorSelected: Result := $5E8476;
+      colorHot: Result := $7A5D63;
+      colorCaption: Result := DecoNavyDeep;
+      colorTitle: Result := $8C8470;
+      colorText: Result := $7F8790;
+      colorHighlight: Result := DecoNavyLight;
+      colorShadow: Result := DecoNavyDeep;
+      colorDarkShadow: Result := DecoNavyDeep;
+    else
+      Result := 0;
+    end;
+end;
+
+function TCasinoDecoTheme.CalcColor(Widget: TWidget; Color: TThemeColor): TColorF;
+begin
+  Result := Tint(Widget, Palette(Widget, Color));
+end;
+
+{ FillGradient fills the current path from one color at the top of R to
+  another at its bottom, keeping the path }
+
+procedure TCasinoDecoTheme.FillGradient(Widget: TWidget; const R: TRectF;
+  Top, Bottom: LongWord);
+begin
+  FBrush.A := NewPointF(R.X, R.Top);
+  FBrush.B := NewPointF(R.X, R.Bottom);
+  FBrush.NearStop.Color := Tint(Widget, Top);
+  FBrush.FarStop.Color := Tint(Widget, Bottom);
+  Canvas.Fill(FBrush, True);
+end;
+
+{ Shadows fall straight down, as under the lights of a casino floor }
+
+procedure TCasinoDecoTheme.DrawShadow(const R: TRectF; Cut, Offset, Alpha: Float);
+var
+  S: TRectF;
+begin
+  S := R;
+  S.Offset(0, Offset);
+  PathChamfer(Canvas, S, Cut);
+  Canvas.Fill(NewColorF(0, 0, 0, Alpha));
+end;
+
+{ The panel of lists, edits, and memos is deep navy with a brass edge, mint
+  while the widget has the focus }
+
+procedure TCasinoDecoTheme.DrawPanel(Widget: TWidget; const R: TRectF; Cut: Float);
+begin
+  PathChamfer(Canvas, R, Cut);
+  Canvas.Fill(Tint(Widget, DecoNavyDeep), True);
+  if wsSelected in Widget.State then
+    Canvas.Stroke(CalcColor(Widget, colorSelected), 1.5)
+  else
+    Canvas.Stroke(CalcColor(Widget, colorBorder), 1);
+end;
+
+{ A casino chip of a face color with ivory spots around its rim and a shadow
+  below. With an inlay the middle of the chip is a plain ivory disc, as the
+  printed middle of a real chip is, so a glyph drawn on it in a dark color
+  is easy to read. Without one there is a thin ivory ring in the middle. }
+
+procedure TCasinoDecoTheme.DrawChip(Widget: TWidget; X, Y, Radius: Float; Face: LongWord;
+  Inlay: Boolean = False);
+const
+  Spots = 8;
+var
+  A: Float;
+  I: Integer;
+begin
+  Canvas.Circle(X, Y + 2, Radius);
+  Canvas.Fill(NewColorF(0, 0, 0, 0.35 * Widget.Computed.Opacity));
+  Canvas.Circle(X, Y, Radius);
+  Canvas.Fill(Tint(Widget, Face), True);
+  Canvas.Stroke(Tint(Widget, DecoNavyDeep, 0.6), 1);
+  for I := 0 to Spots - 1 do
+  begin
+    A := I * 2 * Pi / Spots + Pi / Spots;
+    PathLozenge(Canvas, X + Cos(A) * Radius * 0.85, Y + Sin(A) * Radius * 0.85,
+      Radius * 0.12);
+  end;
+  Canvas.Fill(Tint(Widget, DecoIvory, 0.9));
+  if Inlay then
+  begin
+    Canvas.Circle(X, Y, ChipInlay * Radius);
+    Canvas.Fill(Tint(Widget, DecoIvory), True);
+    Canvas.Stroke(Tint(Widget, DecoNavyDeep, 0.35), 1);
+  end
+  else
+  begin
+    Canvas.Circle(X, Y, Radius * 0.58);
+    Canvas.Stroke(Tint(Widget, DecoIvory, 0.7), 1);
+  end;
+end;
+
+{ Fine rays of brass spread from the bottom middle of a rectangle, clipped
+  to it, as on the face of a deco clock }
+
+procedure TCasinoDecoTheme.DrawRays(Widget: TWidget; const R: TRectF);
+const
+  Rays = 24;
+var
+  P: TPointF;
+  A, L: Float;
+  I: Integer;
+begin
+  P := NewPointF(R.MidPoint.X, R.Bottom);
+  L := R.Width;
+  Canvas.Push;
+  try
+    Canvas.Clip(R);
+    for I := 1 to Rays - 1 do
+    begin
+      A := Pi + I * Pi / Rays;
+      Canvas.MoveTo(P.X, P.Y);
+      Canvas.LineTo(P.X + Cos(A) * L, P.Y + Sin(A) * L);
+    end;
+    Canvas.Stroke(Tint(Widget, DecoBrass, 0.16), 1);
+  finally
+    Canvas.Pop;
+  end;
+end;
+
+function TCasinoDecoTheme.CalcSize(Widget: TWidget; Part: TThemePart): TSizeF;
+var
+  M: Float;
+begin
+  Result := NewPointF(0, 0);
+  if Part = tpEverything then
+  begin
+    if Widget is TSpacer then
+      Result := NewPointF(8, 8)
+    else if Widget is TWindow then
+      Result := NewPointF(400, 300)
+    else if Widget is TContainerWidget then
+      Result := NewPointF(10, 10)
+    else if Widget is TMemo then
+      Result := NewPointF(260, 100)
+    else if Widget is TEdit then
+      Result := Scaled(NewPointF(160, 32))
+    else if Widget is TPushButton then
+    begin
+      Font.Size := FontSize;
+      { Room for the notches at the ends of the ticket }
+      Result.X := MeasureText(Font, Widget.Text).X + 48;
+      Result.Y := Scaled(34);
+      if Result.X < Scaled(96) then
+        Result.X := Scaled(96);
+    end
+    else if Widget is TGlyphButton then
+      Result := Scaled(NewPointF(ChipButton, ChipButton))
+    else if Widget is TGlyphImage then
+      Result := Scaled(NewPointF(48, 48))
+    else if Widget is TCheckBox then
+    begin
+      Font.Size := FontSize;
+      Result.X := MeasureText(Font, '[ ' + Widget.Text + ' ]').X + 28;
+      Result.Y := Scaled(28);
+    end
+    else if Widget is TSlider then
+      Result := Scaled(NewPointF(150, 24))
+    else if Widget is TSpinBox then
+      Result := Scaled(NewPointF(160, 28))
+    else if Widget is TLabel then
+    begin
+      M := TLabel(Widget).MaxWidth;
+      Font.Size := FontSize;
+      Font.Align := fontLeft;
+      Font.Layout := fontMiddle;
+      Result := MeasureText(Font, Widget.Text);
+      Result.X := Result.X + 4;
+      if (M >= 1) and (Result.X > M) then
+      begin
+        Result.X := M + 4;
+        Result.Y := MeasureMemo(Font, Widget.Text, M);
+      end;
+      Result.Y := Result.Y + 4;
+    end;
+    Exit;
+  end;
+  if Part = tpIndent then
+  begin
+    Result := Scaled(NewPointF(16, 0));
+    Exit;
+  end;
+  if Widget is TWindow then
+    case Part of
+      { The header and the rule below it }
+      tpCaption: Result := NewPointF(Widget.Width, Scaled(HeaderBand) + RuleBand);
+      { The sides of the panel and its bottom edge }
+      tpBorder: Result := NewPointF(8, 10);
+    else
+    end;
+  if Widget is TSlider then
+    case Part of
+      tpThumb: Result := Scaled(NewPointF(20, 20));
+    else
+    end;
+  if Widget is TCheckBox then
+    case Part of
+      tpNode: Result := NewPointF(20, 20);
+      tpCaption:
+        begin
+          Font.Size := FontSize;
+          Result := MeasureText(Font, '[ ' + Widget.Text + ' ]');
+          Result.X := Result.X + 6;
+          Result.Y := Result.Y + 6;
+        end;
+    else
+    end;
+end;
+
+procedure TCasinoDecoTheme.DrawMemo(Widget: TMemo);
+var
+  C: TColorF;
+begin
+  DrawPanel(Widget, Widget.Computed.Bounds.Round, 6);
+  C := CalcColor(Widget, colorActive);
+  C.Alpha := C.Alpha * 0.85;
+  DrawMemoText(Widget, CalcColor(Widget, colorText), C, CalcColor(Widget, colorText));
+end;
+
+procedure TCasinoDecoTheme.DrawEdit(Widget: TEdit);
+var
+  R: TRectF;
+  C: TColorF;
+begin
+  R := Widget.Computed.Bounds.Round;
+  DrawPanel(Widget, R, 6);
+  C := CalcColor(Widget, colorActive);
+  C.Alpha := C.Alpha * 0.85;
+  DrawEditText(Widget, R, CalcColor(Widget, colorText), C, CalcColor(Widget, colorText));
+end;
+
+procedure TCasinoDecoTheme.DrawListFrame(Widget: TWidget; out TextColor, SelectColor,
+  SelectTextColor: TColorF);
+begin
+  DrawPanel(Widget, Widget.Computed.Bounds.Round, 8);
+  TextColor := CalcColor(Widget, colorText);
+  SelectColor := CalcColor(Widget, colorActive);
+  SelectColor.Alpha := SelectColor.Alpha * 0.85;
+  SelectTextColor := CalcColor(Widget, colorText);
+end;
+
+{ A header cell is light navy with brass lines and a brass title }
+
+procedure TCasinoDecoTheme.DrawHeaderCell(Grid: TScrollGrid; const Rect: TRectF; Col: Integer;
+  Hot, Pressed: Boolean);
+begin
+  Canvas.Rect(Rect);
+  if Pressed then
+    Canvas.Fill(Tint(Grid, DecoEmeraldDark))
+  else if Hot then
+    Canvas.Fill(Tint(Grid, DecoEmerald))
+  else
+    Canvas.Fill(Tint(Grid, DecoNavyLight));
+  DrawHeaderLines(Rect, Tint(Grid, DecoBrassDark));
+  DrawHeaderText(Grid, Rect, Col, CalcColor(Grid, colorTitle));
+end;
+
+{ A thin navy groove with a cut cornered brass thumb }
+
+procedure TCasinoDecoTheme.DrawScrollBar(Widget: TWidget; const Track, Thumb: TRectF;
+  Horizontal: Boolean);
+var
+  R: TRectF;
+begin
+  R := Track;
+  if Horizontal then
+    R.Inflate(-1, -5)
+  else
+    R.Inflate(-5, -1);
+  Canvas.Rect(R);
+  Canvas.Fill(Tint(Widget, DecoNavyLight));
+  R := Thumb;
+  if Horizontal then
+    R.Inflate(-2, -2)
+  else
+    R.Inflate(-2, -2);
+  PathChamfer(Canvas, R, 3);
+  if wsHot in Widget.State then
+    FillGradient(Widget, R, DecoBrassLight, DecoBrass)
+  else
+    FillGradient(Widget, R, DecoBrass, DecoBrassDark);
+  Canvas.BeginPath;
+end;
+
+{ A push button is a coral raffle ticket with a perforated line inside each
+  notch. It sinks a little when pressed, and a mint outline shows the
+  focus. }
+
+procedure TCasinoDecoTheme.DrawButton(Widget: TPushButton);
+const
+  Cut = 5;
+  Notch = 6;
+var
+  R: TRectF;
+  Hot, Pressed: Boolean;
+  X, Y: Float;
+begin
+  R := Widget.Computed.Bounds.Round;
+  Hot := wsHot in Widget.State;
+  Pressed := Hot and (wsPressed in Widget.State);
+  if not Pressed then
+  begin
+    R.Offset(0, 3);
+    PathTicket(Canvas, R, Cut, Notch);
+    Canvas.Fill(NewColorF(0, 0, 0, 0.35 * Widget.Computed.Opacity));
+    R.Offset(0, -3);
+  end
+  else
+    R.Offset(0, 2);
+  PathTicket(Canvas, R, Cut, Notch);
+  if not Widget.Computed.Enabled then
+    FillGradient(Widget, R, $7A5D63, $6A4E52)
+  else if Pressed then
+    FillGradient(Widget, R, DecoCoralDark, DecoCoral)
+  else if Hot then
+    FillGradient(Widget, R, DecoCoralLight, DecoCoral)
+  else
+    FillGradient(Widget, R, DecoCoral, DecoCoralDark);
+  if wsSelected in Widget.State then
+    Canvas.Stroke(CalcColor(Widget, colorSelected), 2)
+  else
+    Canvas.Stroke(Tint(Widget, DecoNavyDeep, 0.5), 1);
+  { The perforation beside each notch }
+  Y := R.Top + 6;
+  while Y < R.Bottom - 6 do
+  begin
+    X := R.Left + Notch + 7;
+    Canvas.Circle(X, Y + 1, 1);
+    X := R.Right - Notch - 7;
+    Canvas.Circle(X, Y + 1, 1);
+    Y := Y + 4;
+  end;
+  Canvas.Fill(Tint(Widget, DecoIvory, 0.45));
+  DrawCaption(Widget, R);
+end;
+
+{ A glyph button is an emerald chip with its glyph in navy on the ivory
+  inlay, coral when it is down or pressed }
+
+procedure TCasinoDecoTheme.DrawGlyphButton(Widget: TGlyphButton);
+var
+  R: TRectF;
+  P: TPointF;
+  Face: LongWord;
+  Hot, Pressed: Boolean;
+begin
+  R := Widget.Computed.Bounds.Round;
+  P := R.MidPoint;
+  Hot := wsHot in Widget.State;
+  Pressed := Widget.Down or (Hot and (wsPressed in Widget.State));
+  if not Widget.Computed.Enabled then
+    Face := $2E5A50
+  else if Pressed then
+    Face := DecoCoral
+  else if Hot then
+    Face := DecoEmeraldLight
+  else
+    Face := DecoEmerald;
+  if Pressed then
+    P.Offset(0, 1);
+  DrawChip(Widget, P.X, P.Y, Min(R.Width, R.Height) / 2 - 1, Face, True);
+  Glyph.Size := ChipGlyph;
+  Glyph.Align := fontCenter;
+  Glyph.Layout := fontMiddle;
+  if Widget.Computed.Enabled then
+    Glyph.Color := Tint(Widget, DecoNavyDeep)
+  else
+    Glyph.Color := CalcColor(Widget, colorText);
+  DrawText(Glyph, Widget.Text, P.X, P.Y);
+  Glyph.Size := GlyphSize;
+end;
+
+procedure TCasinoDecoTheme.DrawGlyphImage(Widget: TGlyphImage);
+begin
+  DrawCaption(Widget, Widget.Computed.Bounds);
+end;
+
+{ A check box is a brass edged diamond, filled with a smaller mint diamond
+  when checked. A round check box is a small chip which turns emerald. }
+
+procedure TCasinoDecoTheme.DrawCheckBox(Widget: TCheckBox);
+var
+  B, R: TRectF;
+  P: TPointF;
+begin
+  B := Widget.Computed.Bounds.Round;
+  P := NewPointF(B.X + 10, B.MidPoint.Y);
+  if Widget.Round then
+  begin
+    if wsToggled in Widget.State then
+      DrawChip(Widget, P.X, P.Y, 9, DecoEmerald)
+    else
+      DrawChip(Widget, P.X, P.Y, 9, DecoNavyLight);
+  end
+  else
+  begin
+    PathLozenge(Canvas, P.X, P.Y + 1.5, 10);
+    Canvas.Fill(NewColorF(0, 0, 0, 0.3 * Widget.Computed.Opacity));
+    PathLozenge(Canvas, P.X, P.Y, 10);
+    Canvas.Fill(Tint(Widget, DecoNavyDeep), True);
+    if wsHot in Widget.State then
+      Canvas.Stroke(CalcColor(Widget, colorSelected), 1.5)
+    else
+      Canvas.Stroke(CalcColor(Widget, colorBorder), 1.5);
+    if wsToggled in Widget.State then
+    begin
+      PathLozenge(Canvas, P.X, P.Y, 6);
+      Canvas.Fill(CalcColor(Widget, colorSelected));
+    end;
+  end;
+  R := B;
+  R.X := R.X + 26;
+  Font.Size := FontSize;
+  P := MeasureText(Font, Widget.Text);
+  R.Width := P.X + 8;
+  R.Inflate(-2, 2);
+  if wsSelected in Widget.State then
+  begin
+    PathChamfer(Canvas, R, 4);
+    Canvas.Stroke(CalcColor(Widget, colorSelected), 1);
+  end;
+  DrawCaption(Widget, R);
+end;
+
+{ A slider is a brass rail with a chip to drag along it }
+
+procedure TCasinoDecoTheme.DrawSlider(Widget: TSlider);
+var
+  B, G, R: TRectF;
+  P: TPointF;
+begin
+  B := Widget.Computed.Bounds.Round;
+  G := Widget.GripRect;
+  R.Y := B.MidPoint.Y - 2;
+  R.X := B.X + G.Width / 2;
+  R.Width := Widget.Width - G.Width;
+  R.Height := 4;
+  Canvas.Rect(R);
+  FillGradient(Widget, R, DecoBrassLight, DecoBrassDark);
+  Canvas.BeginPath;
+  G.Offset(B.X, B.Y);
+  P := G.MidPoint;
+  if wsPressed in Widget.State then
+    DrawChip(Widget, P.X, P.Y, G.Width / 2, DecoCoral)
+  else if wsHot in Widget.State then
+    DrawChip(Widget, P.X, P.Y, G.Width / 2, DecoEmeraldLight)
+  else
+    DrawChip(Widget, P.X, P.Y, G.Width / 2, DecoEmerald);
+end;
+
+{ A spin box is a cut cornered navy plate with mint arrows }
+
+procedure TCasinoDecoTheme.DrawSpinBox(Widget: TSpinBox);
+var
+  R: TRectF;
+begin
+  R := Widget.Computed.Bounds.Round;
+  PathChamfer(Canvas, R, 6);
+  if wsPressed in Widget.State then
+    Canvas.Fill(Tint(Widget, DecoEmeraldDark), True)
+  else
+    Canvas.Fill(Tint(Widget, DecoNavyLight), True);
+  if wsSelected in Widget.State then
+    Canvas.Stroke(CalcColor(Widget, colorSelected), 1.5)
+  else
+    Canvas.Stroke(CalcColor(Widget, colorBorder), 1);
+  DrawCaption(Widget, R, Widget.Prefix + Widget.Text);
+  Glyph.Color := CalcColor(Widget, colorSelected);
+  Glyph.Size := FontSize + 4;
+  DrawText(Glyph, '󰅁', R.Left + 12, R.MidPoint.Y);
+  DrawText(Glyph, '󰅂', R.Right - 12, R.MidPoint.Y);
+  Glyph.Size := GlyphSize;
+end;
+
+procedure TCasinoDecoTheme.DropColors(Widget: TSpinBox; out Frame, Back, Hot, Text,
+  HotText: TColorF);
+begin
+  Frame := CalcColor(Widget, colorBorder);
+  Back := Tint(Widget, DecoNavyDeep);
+  Hot := CalcColor(Widget, colorActive);
+  Text := CalcColor(Widget, colorText);
+  HotText := Text;
+end;
+
+{ The list of a spin box is a deep navy panel with the item under the mouse
+  in emerald }
+
+procedure TCasinoDecoTheme.PostDrawSpinBox(Widget: TSpinBox);
+var
+  R: TRectF;
+  P: TPointF;
+  S, I: Integer;
+begin
+  R := Widget.ItemRect(-1);
+  if R.Empty then
+    Exit;
+  DrawShadow(R, 6, 4, 0.35);
+  PathChamfer(Canvas, R, 6);
+  Canvas.Fill(Tint(Widget, DecoNavyDeep), True);
+  Canvas.Stroke(CalcColor(Widget, colorBorder), 1);
+  R := Widget.ItemRect(0);
+  P := Widget.Main.MouseFor(Widget);
+  S := Widget.ItemFromPoint(P);
+  Font.Size := FontSize;
+  Font.Align := fontCenter;
+  Font.Layout := fontMiddle;
+  Font.Color := CalcColor(Widget, colorText);
+  for I := 0 to Widget.Items.Length - 1 do
+  begin
+    if I = S then
+    begin
+      PathChamfer(Canvas, R, 3);
+      Canvas.Fill(CalcColor(Widget, colorActive));
+    end;
+    with R.MidPoint do
+      DrawText(Font, Widget.Items[I], X, Y);
+    R.Y := R.Bottom + 1;
+  end;
+end;
+
+procedure TCasinoDecoTheme.DrawLabel(Widget: TLabel);
+begin
+  DrawCaption(Widget, Widget.Computed.Bounds);
+end;
+
+{ The close button sits in the header at its right, clear of the cut
+  corner }
+
+function TCasinoDecoTheme.CalcCloseRect(Window: TWindow): TRectF;
+const
+  Size = 22;
+begin
+  Result := NewRectF(Window.Width - Size - WindowCut - 2,
+    Trunc((Scaled(HeaderBand) - Size) / 2) + 1, Size, Size);
+end;
+
+{ The close button is a cut cornered tile with a brass cross, which fills
+  with coral and an ivory cross under the mouse }
+
+procedure TCasinoDecoTheme.DrawClose(Window: TWindow; const Rect: TRectF; Hot, Pressed: Boolean);
+begin
+  PathChamfer(Canvas, Rect, 5);
+  if Pressed then
+    Canvas.Fill(Tint(Window, DecoCoralDark), True)
+  else if Hot then
+    Canvas.Fill(Tint(Window, DecoCoral), True)
+  else
+    Canvas.Fill(Tint(Window, DecoNavy), True);
+  Canvas.Stroke(Tint(Window, DecoBrass), 1);
+  if Hot or Pressed then
+    DrawCross(Rect, Tint(Window, DecoIvory), 2, 7)
+  else
+    DrawCross(Rect, Tint(Window, DecoBrassLight), 2, 7);
+end;
+
+{ A window is a navy panel with its corners cut, outlined in a double line of
+  brass. The header is darker and filled with sunburst rays, with the title
+  in brass between two mint stars, and a brass rule with a diamond at its
+  middle closes the header. A modal window shades what is behind it with
+  navy. }
+
+procedure TCasinoDecoTheme.DrawWindow(Widget: TWindow);
+var
+  R, H, E: TRectF;
+  C: TColorF;
+  Fade, W, X, Y: Float;
+begin
+  if Widget = Widget.Main.ModalWindow then
+  begin
+    { The shade covers the scene behind the window, so it is drawn without
+      the transform of the window }
+    if Widget.Matrix <> nil then
+      PopMatrix;
+    Canvas.Rect(Widget.Main.Bounds.Round);
+    Canvas.Fill(ARGB($9A07121C));
+    if Widget.Matrix <> nil then
+      PushMatrix(Widget.Matrix);
+  end;
+  Fade := 1 - Clamp(Widget.Fade);
+  R := Widget.Computed.Bounds.Round;
+  DrawShadow(R, WindowCut, 8, 0.45 * Widget.Computed.Opacity * Fade);
+  { The panel }
+  PathChamfer(Canvas, R, WindowCut);
+  C := Tint(Widget, DecoNavy);
+  C.Alpha := C.Alpha * Fade;
+  Canvas.Fill(C);
+  { The header, cut at the top corners like the panel }
+  H := R;
+  H.Height := Scaled(HeaderBand);
+  Canvas.MoveTo(H.Left + WindowCut, H.Top);
+  Canvas.LineTo(H.Right - WindowCut, H.Top);
+  Canvas.LineTo(H.Right, H.Top + WindowCut);
+  Canvas.LineTo(H.Right, H.Bottom);
+  Canvas.LineTo(H.Left, H.Bottom);
+  Canvas.LineTo(H.Left, H.Top + WindowCut);
+  Canvas.ClosePath;
+  FillGradient(Widget, H, DecoNavyDeep, DecoNavy);
+  Canvas.BeginPath;
+  DrawRays(Widget, H);
+  { The rule below the header with a diamond at its middle }
+  Y := H.Bottom + RuleBand / 2;
+  Canvas.MoveTo(R.Left + 10, Y);
+  Canvas.LineTo(R.Right - 10, Y);
+  Canvas.Stroke(Tint(Widget, DecoBrass), 1.5);
+  PathLozenge(Canvas, R.MidPoint.X, Y, RuleBand);
+  Canvas.Fill(Tint(Widget, DecoBrass), True);
+  Canvas.Stroke(Tint(Widget, DecoNavyDeep), 1);
+  { The double brass outline }
+  PathChamfer(Canvas, R, WindowCut);
+  Canvas.Stroke(Tint(Widget, DecoBrass), 2);
+  E := R;
+  E.Inflate(-5, -5);
+  PathChamfer(Canvas, E, WindowCut - 2);
+  Canvas.Stroke(Tint(Widget, DecoBrass, 0.4), 1);
+  { The title between two stars }
+  Title.Size := TitleSize;
+  Title.Align := fontCenter;
+  Title.Layout := fontMiddle;
+  X := H.MidPoint.X;
+  Y := H.MidPoint.Y + 1;
+  W := MeasureText(Title, Widget.Text).X;
+  Title.Color := NewColorF(0, 0, 0, 0.6 * Widget.Computed.Opacity);
+  DrawText(Title, Widget.Text, X, Y + 2);
+  Title.Color := CalcColor(Widget, colorTitle);
+  DrawText(Title, Widget.Text, X, Y);
+  if Widget.Text <> '' then
+  begin
+    PathStar(Canvas, X - W / 2 - 16, Y, 7);
+    PathStar(Canvas, X + W / 2 + 16, Y, 7);
+    Canvas.Fill(Tint(Widget, DecoMint));
+  end;
+end;
+
+{ A container at the top level, such as a toolbar, is a cut cornered bar of
+  deep navy with a double brass edge }
+
+procedure TCasinoDecoTheme.DrawContainer(Widget: TContainerWidget);
+var
+  R: TRectF;
+  Fade: Float;
+begin
+  if not (Widget.Parent is TMainWidget) then
+    Exit;
+  Fade := 1 - Clamp(Widget.Fade);
+  R := Widget.Computed.Bounds.Round;
+  DrawShadow(R, 10, 4, 0.4 * Widget.Computed.Opacity * Fade);
+  PathChamfer(Canvas, R, 10);
+  Canvas.Fill(Tint(Widget, DecoNavyDeep, Fade), True);
+  Canvas.Stroke(Tint(Widget, DecoBrass), 1.5);
+  R.Inflate(-4, -4);
+  PathChamfer(Canvas, R, 7);
+  Canvas.Stroke(Tint(Widget, DecoBrass, 0.35), 1);
 end;
 
 end.

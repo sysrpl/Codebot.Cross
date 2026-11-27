@@ -478,33 +478,47 @@ type
     { Create a new render bitmap, checking the store first if a render bitmap
       with a matching name already exists. }
     function NewBitmap(const Name: string; Width, Height: LongWord): IRenderBitmap;
+    { Create a bitmap which shows an OpenGL texture drawn outside of the canvas,
+      such as a scene rendered in three dimensions into a texture buffer,
+      checking the store first if a bitmap with a matching name already
+      exists. The bitmap shows whatever the texture holds when it is drawn,
+      so the texture may be drawn into again each frame. The canvas does not
+      own the texture and never deletes it. When FlipY is true the bitmap is
+      turned upside down, as a texture drawn into by OpenGL has its bottom
+      row first. }
+    function NewBitmapTexture(const Name: string; Texture: Integer;
+      Width, Height: LongWord; FlipY: Boolean = True): IBitmap;
     { Check the store if a image exists using name as a the key.
       If name is not found then nil is returned. }
     function LoadBitmap(const Name: string): IBitmap; overload;
     { Check the store if an image already exists. If not found load a new jpg, png,
       psd, tga, pic or gif image from a file or memory and associated it with the
       store using name as a key. When Mipmaps is true a new image is given
-      mipmaps, so it stays smooth when drawn much smaller than its size. An
+      mipmaps, so it stays smooth when drawn much smaller than its size. When
+      Repeating is true the image repeats beyond its edges, which a bitmap
+      brush needs to tile it. Set Repeating to false for an image which is
+      drawn once and has color at its edges, or the filtering at each edge
+      blends in the color of the opposite edge and draws a thin line. An
       image already in the store is returned as it was loaded. }
     function LoadBitmap(const Name: string; FileName: string;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     { Load the image from memory }
     function LoadBitmap(const Name: string; Memory: Pointer; Size: LongWord;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     { Load the image from the pixels of bitmap data, such as the result of
       ResampleBitmap. The pixels are copied, so the bitmap data can be changed
       or released afterwards. }
     function LoadBitmap(const Name: string; Data: IBitmapData;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     { Load the image from a resource of the program }
     function LoadBitmapResource(const Name, ResName: string;
-      Mipmaps: Boolean = False): IBitmap;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
     { Load the image from an asset of the program, which is in its dat file
       or is a file in its assets folder. AssetName is the path of the image
       below the assets folder, such as 'cards/table.jpg'. See
       Codebot.Render.Assets. }
     function LoadBitmapAsset(const Name, AssetName: string;
-      Mipmaps: Boolean = False): IBitmap;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
     { Release space used by a bitmap and dispose of the underlying resources. }
     procedure DisposeBitmap(Bitmap: IBitmap);
     { Check the store if a font exists using name as a the key.
@@ -1128,19 +1142,21 @@ type
     function NewTextWriter(Font: IFont): ITextWriter; overload;
     function NewTextWriter(Font: IFont; Page: TRectF; Margin: TVec2): ITextWriter; overload;
     function NewBitmap(const Name: string; Width, Height: LongWord): IRenderBitmap; overload;
+    function NewBitmapTexture(const Name: string; Texture: Integer;
+      Width, Height: LongWord; FlipY: Boolean = True): IBitmap;
     function NewBitmap(Id: Integer; const Name: string): IBitmap; overload;
     procedure DisposeBitmap(Bitmap: IBitmap);
     function LoadBitmap(const Name: string): IBitmap; overload;
     function LoadBitmap(const Name: string; FileName: string;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     function LoadBitmap(const Name: string; Memory: Pointer; Size: LongWord;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     function LoadBitmap(const Name: string; Data: IBitmapData;
-      Mipmaps: Boolean = False): IBitmap; overload;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
     function LoadBitmapResource(const Name, ResName: string;
-      Mipmaps: Boolean = False): IBitmap;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
     function LoadBitmapAsset(const Name, AssetName: string;
-      Mipmaps: Boolean = False): IBitmap;
+      Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
     function CloneFont(Font: IFont): IFont;
     function NewFont(Id: Integer; const Name: string): IFont;
     function LoadFont(const Name: string): IFont; overload;
@@ -2504,6 +2520,32 @@ begin
   RenderBitmaps.AddName(Name, Result);
 end;
 
+{ The texture is given to NanoVG as an image which NanoVG must never delete,
+  and which it turns upside down when FlipY is true }
+
+function TCanvas.NewBitmapTexture(const Name: string; Texture: Integer;
+  Width, Height: LongWord; FlipY: Boolean = True): IBitmap;
+var
+  R: TBitmap;
+  Flags: Integer;
+begin
+  Result := nil;
+  if (Name = '') or (Texture = 0) then
+    Exit;
+  Result := Bitmaps.FindName(Name);
+  if Result <> nil then
+    Exit;
+  Flags := NVG_IMAGE_NODELETE;
+  if FlipY then
+    Flags := Flags or NVG_IMAGE_FLIPY;
+  Result := TBitmap.Create;
+  R := Result as TBitmap;
+  R.Id := nvglCreateImageFromHandle(Ctx, Texture, Width, Height, Flags);
+  R.Width := Width;
+  R.Height := Height;
+  Bitmaps.AddName(Name, Result);
+end;
+
 function TCanvas.NewBitmap(Id: Integer; const Name: string): IBitmap;
 var
   R: TBitmap;
@@ -2539,17 +2581,21 @@ begin
     Result := B as IBitmap;
 end;
 
-{ The flags of a new image, with mipmaps if they are wanted }
+{ The flags of a new image, with mipmaps if they are wanted, and repeating
+  beyond its edges unless it is to stop at them }
 
-function BitmapFlags(Mipmaps: Boolean): Integer;
+function BitmapFlags(Mipmaps, Repeating: Boolean): Integer;
 begin
-  Result := NVG_IMAGE_DEFAULT;
+  if Repeating then
+    Result := NVG_IMAGE_DEFAULT
+  else
+    Result := 0;
   if Mipmaps then
     Result := Result or NVG_IMAGE_GENERATE_MIPMAPS;
 end;
 
 function TCanvas.LoadBitmap(const Name: string; FileName: string;
-  Mipmaps: Boolean = False): IBitmap; overload;
+  Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
 var
   S: string;
 begin
@@ -2561,34 +2607,34 @@ begin
   if Result = nil then
   begin
     S := AdjustPathDelimiter(FileName);
-    Result := NewBitmap(nvgCreateImage(Ctx, S, BitmapFlags(Mipmaps)), Name);
+    Result := NewBitmap(nvgCreateImage(Ctx, S, BitmapFlags(Mipmaps, Repeating)), Name);
   end;
 end;
 
 function TCanvas.LoadBitmap(const Name: string; Memory: Pointer; Size: LongWord;
-  Mipmaps: Boolean = False): IBitmap; overload;
+  Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
 begin
   Result := nil;
   if Name = '' then
     Exit;
   Result := LoadBitmap(Name);
   if Result = nil then
-    Result := NewBitmap(nvgCreateImageMem(Ctx, BitmapFlags(Mipmaps), Memory, Size), Name);
+    Result := NewBitmap(nvgCreateImageMem(Ctx, BitmapFlags(Mipmaps, Repeating), Memory, Size), Name);
 end;
 
 function TCanvas.LoadBitmap(const Name: string; Data: IBitmapData;
-  Mipmaps: Boolean = False): IBitmap; overload;
+  Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap; overload;
 begin
   Result := nil;
   if Name = '' then
     Exit;
   Result := LoadBitmap(Name);
   if Result = nil then
-    Result := NewBitmap(nvgCreateImageBitmap(Ctx, Data, BitmapFlags(Mipmaps)), Name);
+    Result := NewBitmap(nvgCreateImageBitmap(Ctx, Data, BitmapFlags(Mipmaps, Repeating)), Name);
 end;
 
 function TCanvas.LoadBitmapResource(const Name, ResName: string;
-  Mipmaps: Boolean = False): IBitmap;
+  Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
 var
   S: TResourceStream;
 begin
@@ -2600,7 +2646,7 @@ begin
 	begin
 		S := TResourceStream.Create(HINSTANCE, ResName, RT_RCDATA);
     try
-      Result := NewBitmap(nvgCreateImageMem(Ctx, BitmapFlags(Mipmaps), S.Memory, S.Size), Name);
+      Result := NewBitmap(nvgCreateImageMem(Ctx, BitmapFlags(Mipmaps, Repeating), S.Memory, S.Size), Name);
     finally
       S.Free;
     end;
@@ -2611,7 +2657,7 @@ end;
   the image has been made }
 
 function TCanvas.LoadBitmapAsset(const Name, AssetName: string;
-  Mipmaps: Boolean = False): IBitmap;
+  Mipmaps: Boolean = False; Repeating: Boolean = True): IBitmap;
 var
   S: TStream;
   M: TMemoryStream;
@@ -2625,13 +2671,13 @@ begin
   S := AssetRequire(AssetName);
   try
     if S is TCustomMemoryStream then
-      Result := LoadBitmap(Name, TCustomMemoryStream(S).Memory, S.Size, Mipmaps)
+      Result := LoadBitmap(Name, TCustomMemoryStream(S).Memory, S.Size, Mipmaps, Repeating)
     else
     begin
       M := TMemoryStream.Create;
       try
         M.LoadFromStream(S);
-        Result := LoadBitmap(Name, M.Memory, M.Size, Mipmaps);
+        Result := LoadBitmap(Name, M.Memory, M.Size, Mipmaps, Repeating);
       finally
         M.Free;
       end;

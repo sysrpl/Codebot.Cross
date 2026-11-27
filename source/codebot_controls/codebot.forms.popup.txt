@@ -1,1 +1,3 @@
-The Codebot.Forms.Popup unit gives you TPopupForm, a borderless form shown below a control, such as a drop down list. It closes when the user clicks outside of it, and while it is shown the key events of the form that owns it are sent to the popup.
+The Codebot.Forms.Popup unit gives you TPopupForm, a borderless form shown below a control, such as a drop down list. It closes when the user clicks outside of it, and while it is shown the key events of the form that owns it are sent to the popup. Override PopupKeyDown to handle them, and handle OnDismiss to know when the popup is hidden.
+
+If a modal dialog is shown from a popup, call HideWindow after it closes. On gtk3 the dialog activates the window which was active when it opened, which shows the popup again even though it was dismissed.

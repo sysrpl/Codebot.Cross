@@ -1,0 +1,22 @@
+The Codebot.Controls.Inspector unit gives you TInspector, a list of named values in two columns which the user can edit, like the object inspector of the IDE.
+
+Each row is an editor in Editors. An editor has a name, holds a value, and converts the value to and from text. The kind of an editor decides what values it holds and how they are edited, and Codebot.Controls.Inspector.Editors gives you the standard kinds. You can add rows in the form designer by double clicking an inspector, or in code with Editors.Add, and change the kind of a row with Editors.ChangeKind.
+
+Rows can have rows nested under them, which you add with the Children of a row, such as `E.Children.Add(ekInteger)`. A row with nested rows shows a chevron. Click the chevron or double click the name to expand or collapse it, or press right and left while the names have the focus. ExpandChildren chooses whether rows start out collapsed, expanded, or expanded only at the top level. Editors.Find and the EditorByName of an inspect object find nested rows by a path of names, such as Font.Size.
+
+The value of the selected row is edited in place. Up and down move between rows, return accepts the value and moves to the next row, and escape restores the value. Some rows have a button which drops down a popup or opens a dialog. The line between the columns can be dragged.
+
+| Property | Description |
+| --- | --- |
+| AutoPopup | When True, clicking the value of a row with a popup drops down the popup. |
+| ExpandChildren | Whether rows with nested rows start out collapsed, expanded, or expanded only at the top level. |
+| IncrementalSearch | When True, clicking a name gives the focus to the inspector, and typing then selects the first row whose name starts with what was typed. Letters typed less than a second apart are searched for together. |
+| ReadOnly | When True, no values can be changed. A row can also be read only on its own. |
+| Style | Classic sets the selected row in and shows values in the highlight color. Flat shows the name of the selected row in bold. |
+| WantEnter | When True, return accepts the value but stays on the row. |
+
+When a value is accepted the inspector invokes OnEditorValidated. Text which is not a value of an editor is not accepted. The value is restored and OnInvalidValue is invoked, and no exception is raised.
+
+To connect your own data, derive from TInspectObject and set InspectObject. The inspector calls BuildEditors to add the rows and UpdateField when a value is accepted, so you can copy it back to your data. TInspectContainer is an inspect object which also holds a list of objects.
+
+To write your own kind of editor, derive from TInspectorEditor, override GetText and TrySetText, and register it with RegisterEditorKind. If a kind or a name is registered twice, the first registration is kept. Override GetAttributes to add a button or draw the value yourself. Add eaCheckBox to show a check box to the left of the text of the value, and override GetChecked to say whether it is checked and Toggle to change the value when it is clicked.

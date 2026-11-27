@@ -1,0 +1,53 @@
+# Codebot.Interop.QuickJS
+
+The Codebot.Interop.QuickJS unit declares quickjs.h, the C API of the quickjs-ng JavaScript engine, version 0.18.0, a fork of QuickJS by Fabrice Bellard. The names of its functions and their parameters, types, and constants are kept unchanged from quickjs.h, while the fields of its records are in PascalCase, such as ClassName for class_name and EvalFlags for eval_flags.
+
+The runtime, context, objects, and modules of quickjs-ng are passed as opaque handles, which can only be passed back to the functions of this unit. A JavaScript value is a JSValue, a record of 16 bytes passed and returned by value, as C does. The unit is organized by area:
+
+| Section | Description |
+| --- | --- |
+| Opaque handles | JSRuntime, JSContext, JSObject, JSGCObjectHeader, and JSModuleDef, with JSClassID and JSAtom. |
+| Values | JSValue and its payload JSValueUnion, the JS_TAG constants, the special values JS_NULL, JS_UNDEFINED, JS_FALSE, JS_TRUE, JS_EXCEPTION, JS_UNINITIALIZED, and JS_NAN, and the macros of quickjs.h which read and make a value, such as JS_VALUE_GET_TAG and JS_MKVAL, written in Pascal. |
+| Flags | The JS_PROP flags of properties, the JS_EVAL flags of evaluating code, and the JS_DUMP flags of debug builds. |
+| Callbacks | The function types passed to C: functions scripts call, finalizers, the garbage collector, interrupts, promises, module loading, and jobs. |
+| Records | JSMallocFunctions, JSMemoryUsage, JSPropertyEnum, JSPropertyDescriptor, JSClassExoticMethods, JSClassDef, JSEvalOptions, JSSharedArrayBufferFunctions, and JSSABTab. |
+| C functions and property lists | The JS_CFUNC kinds of function, JSCFunctionType, JSCFunctionListEntry, and the JS_DEF kinds of entry. |
+| Runtime | Making and freeing a runtime, its memory limit, stack size, garbage collector threshold, and a pointer of your own. |
+| Context | Making and freeing a context, with every intrinsic object or with only those added one by one. |
+| Comparing values | ==, ===, and Object.is. |
+| Memory | Allocating the memory of a runtime, and its memory usage. |
+| Atoms | Interned strings, such as property names. |
+| Classes | Registering classes of objects of your own. |
+| Making, testing, and converting values | Booleans, integers, numbers, big integers, and strings, the tests of what a value is, and converting values to Pascal types. |
+| Exceptions | Throwing, taking, and testing exceptions, and making errors with printf style messages. |
+| Owning values | JS_FreeValue and JS_DupValue. |
+| Objects and properties | Objects, arrays, proxies, and dates, getting, setting, defining, and deleting properties, and the pointer of an object of a class of your own. |
+| Calling and evaluating | Calling functions and constructors, evaluating code, and the global object. |
+| JSON, array buffers, and typed arrays | Parsing and writing JSON, and memory shared with scripts. |
+| Promises, symbols, interrupts | Promises and their hooks, symbols, and stopping code which runs too long. |
+| Modules | Loading modules and modules written in C or Pascal. |
+| Jobs | The queue of jobs, such as the reactions of promises, run by JS_ExecutePendingJob. |
+| Writing and reading objects | Compiled code and objects written as bytes and read again. |
+| Functions | Making functions scripts call from JSCFunction, JSCFunctionData, and JSCClosure. |
+
+## Owning values
+
+A function taking a JSValue takes ownership of it, so it must not be freed after, while a function taking a JSValueConst does not, and a JSValue returned must be freed with JS_FreeValue. JSValueConst is the same type as JSValue, written where quickjs.h writes it so the rule can be read from the declarations. Every value must be freed before its context, and every context before its runtime.
+
+## The shim
+
+The static inline functions of quickjs.h, such as JS_NewInt32, JS_NewString, JS_ToCString, JS_NewCFunction, and the tests JS_IsNumber, JS_IsString, and the others, are declared by their own names and call the shim codebot-quickjs.c, whose functions are named qjs_ followed by those names.
+
+## Differences from quickjs.h
+
+The uint64 field of JSValueUnion is Bits. The get and set fields of JSCFunctionListEntry are Getter and Setter, and the constructor fields of JSCFunctionType are ConstructorFunc, ConstructorMagic, and ConstructorOrFunc. The type parameter of JSPromiseHook is hook_type. The function types written in place in the fields of JSCFunctionType are named types, such as JSCFunctionGetter. A C enum is a LongInt with its values as constants. js_std_cmd, which only quickjs-libc uses, and js_string_codePointRange, which only the test262 runner uses, are not declared.
+
+A pointer to one value is constref when C reads it, out when C writes it, and var when C does both, while a pointer to many values or one which may be nil is a pointer type. The variadic functions, such as JS_ThrowTypeError, are declared varargs and take their arguments after the format as C does.
+
+Floating point exceptions must be masked while quickjs-ng code runs, as it relies on IEEE arithmetic, such as 0 / 0 giving NaN. This unit does not mask them. The SDL application of Codebot masks them for the whole program, and a program without it masks them itself with SetExceptionMask.
+
+JSValue is the struct of 64 bit builds, without NaN boxing, and the unit stops with an error on a 32 bit target.
+
+## The library
+
+The library is linked statically from libquickjs.a in the libs folder of the codebot_scripting package, which the package adds to the library path. It is built with build.sh in Libraries/Codebot/C/quickjs-ng, which builds quickjs-ng without quickjs-libc, so scripts have no file, process, or system access of their own, merges it with the shim, and writes it there. The math library, pthread, and the C runtime are linked as well.

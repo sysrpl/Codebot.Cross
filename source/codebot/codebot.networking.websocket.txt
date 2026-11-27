@@ -1,0 +1,8 @@
+The Codebot.Networking.WebSocket unit gives you TWebSocketClient, which connects to a web socket server using the ws or wss protocols and sends and receives whole messages.
+
+- Connect performs the opening handshake and checks the server's reply. Origin and extra headers are optional.
+- SendText and SendBinary send a message, and Ping sends a ping frame.
+- Receive waits for the next whole message and tells you whether it was text or binary, whether the wait timed out, or whether the connection closed. Pings from the server are answered for you, and fragmented messages are joined together.
+- Close sends a close frame with a status code and reason, then closes the connection.
+
+WebSocketAccept computes the value a server returns for the key a client sends, and WaitForever can be passed as a timeout to wait without a time limit.

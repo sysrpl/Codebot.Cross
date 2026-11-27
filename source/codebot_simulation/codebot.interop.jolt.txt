@@ -1,0 +1,25 @@
+# Codebot.Interop.Jolt
+
+The Codebot.Interop.Jolt unit declares the flat C API of jolted.h, which wraps the Jolt Physics library, version 5.6.0, by Jorrit Rouwe. The names of its functions and their parameters, types, and constants are kept unchanged from jolted.h, while the fields of its records are in PascalCase, such as MotionType for motionType and HingeAxis1 for hingeAxis1. The vector, quaternion, and matrix types are the ones in Codebot.Geometry.
+
+The C++ objects of Jolt are passed as opaque handles, which can only be passed back to the functions of this unit. The unit is organized by handle:
+
+| Section | Description |
+| --- | --- |
+| Library | Starting and stopping Jolt, its version, and its trace messages. |
+| Physics system | JPH_PhysicsSystem, a simulated world with its settings, layers, gravity, stepping, bodies, bounds, how friction and restitution combine, step listeners, activation callbacks, and a filter for which shapes collide. |
+| Physics system state | JPH_StateRecorder, which saves and restores a system or a body. |
+| Physics settings | JPH_PhysicsSettings, the PhysicsSettings of Jolt which tune the simulation of a system, such as the solver steps and when bodies go to sleep. |
+| Physics system contacts | Callbacks to validate contacts and for bodies starting, staying, and stopping touching, with every contact point and the JPH_ContactSettings of a contact, which they may change. |
+| Physics system queries | Casting rays and shapes, colliding shapes and points with bodies, and the broad phase queries which test only bounding boxes, each with a JPH_QueryFilter of object layers, bodies, and sub shapes, and the ray, shape cast, and collide shape settings. |
+| Shapes | JPH_Shape, the reference counted sphere, box, capsule, cylinder, convex hull, plane, triangle, tapered capsule, tapered cylinder, mesh, height field, empty, static and mutable compound, rotated and translated, scaled, and offset center of mass shapes. |
+| Physics materials | JPH_PhysicsMaterial, the reference counted material of a shape or of the triangles of a mesh or height field. |
+| Convex shapes, settings, and height fields | The density and material of convex shapes, convex hulls, meshes, and height fields made from settings, and reading and changing the heights and materials of a height field. |
+| Shape queries | A shape alone: its user data, mass, bounds, leaf shapes, materials, surface normals, supporting faces, submerged volume, ray casts, points, scaling, and triangles. |
+| Collision groups | JPH_GroupFilter and JPH_CollisionGroup, which decide whether bodies in the same group collide, such as bodies held by joints. |
+| Bodies | JPH_Body, a rigid body with its position, rotation, velocity, forces, buoyancy, materials, collision group, sleeping, and motion, such as its damping, mass, inertia, and fastest speeds. A body can be made without adding it to its system, and bodies can be added, removed, woken, and put to sleep in batches. |
+| Constraints | JPH_Constraint, the reference counted joints between two bodies: fixed, point, distance, hinge, slider, cone, swing twist, six degrees of freedom, path, gear, rack and pinion, and pulley, each with a settings record mirroring the one in Jolt, filled with its defaults by an Init procedure and read back from a constraint by a GetSettings procedure, the methods of the constraint, and its GetTotalLambda functions, the impulses it applied in the last step. JPH_PathConstraintPath is the Hermite spline path of a path constraint. |
+
+Vectors and other values the C functions read are passed as constref, and values they write are passed as out. Floating point exceptions are masked by the C library while Jolt code runs.
+
+The library is linked statically from libjolted.a in the libs folder of the codebot_simulation package, which the package adds to the library path. It is built at single precision using build.sh in Libraries/Codebot/C/jolt, which writes it there. Jolt is C++, so the C++ runtime, the math library, and pthread are linked as well.

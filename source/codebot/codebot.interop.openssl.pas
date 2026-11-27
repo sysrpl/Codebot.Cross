@@ -85,6 +85,7 @@ var
   SSL_write: function(ssl: TSSL; buffer: Pointer; size: LongWord): LongInt; cdecl;
   SSL_read: function(ssl: TSSL; buffer: Pointer; size: LongWord): LongInt; cdecl;
   SSL_get_error: function(ssl: TSSL; ret_code: Integer): Integer; cdecl;
+  SSL_pending: function(ssl: TSSL): LongInt; cdecl;
   SSL_CTX_use_certificate: function(context: TSSLCtx; x: TX509): LongInt; cdecl;
   SSL_CTX_use_certificate_ASN1: function(context: TSSLCtx; len: LongInt; data: PChar): LongInt; cdecl;
   SSL_CTX_use_certificate_file: function(context: TSSLCtx; filename: PChar; kind: LongInt): LongInt; cdecl;
@@ -258,6 +259,7 @@ begin
     TryLoad('SSL_write', @SSL_write) and
     TryLoad('SSL_read', @SSL_read) and
     TryLoad('SSL_get_error', @SSL_get_error) and
+    TryLoad('SSL_pending', @SSL_pending) and
     TryLoad('SSL_CTX_use_certificate', @SSL_CTX_use_certificate) and
     TryLoad('SSL_CTX_use_certificate_ASN1', @SSL_CTX_use_certificate_ASN1) and
     TryLoad('SSL_CTX_use_certificate_file', @SSL_CTX_use_certificate_file) and

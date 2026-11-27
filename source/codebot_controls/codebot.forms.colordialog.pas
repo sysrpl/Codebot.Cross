@@ -18,73 +18,9 @@ uses
   Codebot.System,
   Codebot.Graphics,
   Codebot.Graphics.Types,
-  Codebot.Controls,
   Codebot.Controls.Buttons,
   Codebot.Controls.Edits,
   Codebot.Controls.Colors;
-
-{ TColorSwatchGrid shows a grid of colors which can be clicked to select one.
-  Transparent colors are drawn over a checkerboard.
-  See also
-  <link Overview.Codebot.Forms.ColorDialog.TColorSwatchGrid, TColorSwatchGrid members> }
-
-type
-  TColorSwatchGrid = class(TSurfaceGraphicControl)
-  private
-    FColors: TArrayList<TColorB>;
-    FColumns: Integer;
-    FCellWidth: Integer;
-    FCellHeight: Integer;
-    FSpacing: Integer;
-    FFitWidth: Integer;
-    FSelected: Integer;
-    FHot: Integer;
-    FSelectable: Boolean;
-    FOnSelect: TNotifyIndexEvent;
-    FOnSwatchRightClick: TNotifyIndexEvent;
-    function GetCount: Integer;
-    procedure SetCount(Value: Integer);
-    function GetColor(Index: Integer): TColorB;
-    procedure SetColor(Index: Integer; const Value: TColorB);
-    procedure SetColumns(Value: Integer);
-    procedure SetFitWidth(Value: Integer);
-    procedure SetSelected(Value: Integer);
-    procedure UpdateSize;
-  protected
-    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
-    procedure MouseUp(Button: TMouseButton; Shift: TShiftState;
-      X, Y: Integer); override;
-    procedure MouseLeave; override;
-    procedure Draw; override;
-  public
-    { Create an empty swatch grid }
-    constructor Create(AOwner: TComponent); override;
-    { Replace all colors in the grid }
-    procedure SetColors(const Colors: array of TColorB);
-    { Set the size of each cell and the space between cells }
-    procedure SetCellSize(CellWidth, CellHeight, Spacing: Integer);
-    { Return the index of the cell at a point or -1 if there is none }
-    function IndexAt(X, Y: Integer): Integer;
-    { Return the bounds of a cell }
-    function CellRect(Index: Integer): TRectI;
-    { The number of colors }
-    property Count: Integer read GetCount write SetCount;
-    { The colors indexed by cell }
-    property Colors[Index: Integer]: TColorB read GetColor write SetColor; default;
-    { The number of cells in each row }
-    property Columns: Integer read FColumns write SetColumns;
-    { When above zero the grid is this wide, and the space between columns
-      is adjusted to fill the width }
-    property FitWidth: Integer read FFitWidth write SetFitWidth;
-    { The selected cell or -1 }
-    property Selected: Integer read FSelected write SetSelected;
-    { When false cells cannot be selected or hot tracked }
-    property Selectable: Boolean read FSelectable write FSelectable;
-    { OnSelect is invoked when a cell is clicked with the left mouse button }
-    property OnSelect: TNotifyIndexEvent read FOnSelect write FOnSelect;
-    { OnSwatchRightClick is invoked when a cell is clicked with the right mouse button }
-    property OnSwatchRightClick: TNotifyIndexEvent read FOnSwatchRightClick write FOnSwatchRightClick;
-  end;
 
 { TAdvancedColorDialogForm lets the user pick a color with alpha using a hue
   and saturation picker, an alpha picker, and red, green, blue, and alpha
@@ -98,6 +34,7 @@ type
   <link Overview.Codebot.Forms.ColorDialog.TAdvancedColorDialogForm, TAdvancedColorDialogForm members>
   <link Codebot.Forms.ColorDialog.TAdvancedColorDialog, TAdvancedColorDialog class> }
 
+type
   TColorTextMode = (ctmDelphi, ctmHtml, ctmRgba);
   TColorSlideMode = (csmRgb, csmHsl);
 
@@ -284,7 +221,7 @@ begin
     T := Copy(T, 2, Length(T));
     if Length(T) = 3 then
       T := T[1] + T[1] + T[2] + T[2] + T[3] + T[3];
-    if not (Length(T) in [6, 8]) or not HexValue(T, V) then
+    if ((Length(T) <> 6) and (Length(T) <> 8)) or not HexValue(T, V) then
       Exit;
     if Length(T) = 8 then
     begin
@@ -313,7 +250,7 @@ begin
     Exit;
   SetLength(T, Length(T) - 1);
   Parts := T.Split(',');
-  if not (Parts.Length in [3, 4]) then
+  if (Parts.Length < 3) or (Parts.Length > 4) then
     Exit;
   for I := 0 to 2 do
   begin
@@ -335,214 +272,6 @@ begin
     C.Alpha := Round(A * HiByte);
   end;
   Result := True;
-end;
-
-{ TColorSwatchGrid }
-
-constructor TColorSwatchGrid.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  FColumns := 6;
-  FCellWidth := 20;
-  FCellHeight := 20;
-  FSpacing := 2;
-  FSelected := -1;
-  FHot := -1;
-  FSelectable := True;
-  UpdateSize;
-end;
-
-function TColorSwatchGrid.GetCount: Integer;
-begin
-  Result := FColors.Length;
-end;
-
-procedure TColorSwatchGrid.SetCount(Value: Integer);
-begin
-  if Value < 0 then
-    Value := 0;
-  FColors.Length := Value;
-  if FSelected >= Value then
-    FSelected := -1;
-  UpdateSize;
-  Invalidate;
-end;
-
-function TColorSwatchGrid.GetColor(Index: Integer): TColorB;
-begin
-  Result := FColors[Index];
-end;
-
-procedure TColorSwatchGrid.SetColor(Index: Integer; const Value: TColorB);
-begin
-  FColors[Index] := Value;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.SetColors(const Colors: array of TColorB);
-var
-  I: Integer;
-begin
-  FColors.Length := Length(Colors);
-  for I := 0 to High(Colors) do
-    FColors[I] := Colors[I];
-  FSelected := -1;
-  UpdateSize;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.SetCellSize(CellWidth, CellHeight, Spacing: Integer);
-begin
-  FCellWidth := CellWidth;
-  FCellHeight := CellHeight;
-  FSpacing := Spacing;
-  UpdateSize;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.SetColumns(Value: Integer);
-begin
-  if Value < 1 then
-    Value := 1;
-  if FColumns = Value then Exit;
-  FColumns := Value;
-  UpdateSize;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.SetFitWidth(Value: Integer);
-begin
-  if Value < 0 then
-    Value := 0;
-  if FFitWidth = Value then Exit;
-  FFitWidth := Value;
-  UpdateSize;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.SetSelected(Value: Integer);
-begin
-  if (Value < -1) or (Value >= Count) then
-    Value := -1;
-  if FSelected = Value then Exit;
-  FSelected := Value;
-  Invalidate;
-end;
-
-procedure TColorSwatchGrid.UpdateSize;
-var
-  Rows, W: Integer;
-begin
-  Rows := (Count + FColumns - 1) div FColumns;
-  if Rows < 1 then
-    Rows := 1;
-  if (FFitWidth > 0) and (FColumns > 1) then
-    W := FFitWidth
-  else
-    W := FColumns * (FCellWidth + FSpacing) - FSpacing;
-  SetBounds(Left, Top, W, Rows * (FCellHeight + FSpacing) - FSpacing);
-end;
-
-function TColorSwatchGrid.CellRect(Index: Integer): TRectI;
-var
-  X: Integer;
-begin
-  X := Index mod FColumns;
-  if (FFitWidth > 0) and (FColumns > 1) then
-    X := X * (FFitWidth - FCellWidth) div (FColumns - 1)
-  else
-    X := X * (FCellWidth + FSpacing);
-  Result := TRectI.Create(X, (Index div FColumns) * (FCellHeight + FSpacing),
-    FCellWidth, FCellHeight);
-end;
-
-function TColorSwatchGrid.IndexAt(X, Y: Integer): Integer;
-var
-  I: Integer;
-begin
-  Result := -1;
-  for I := 0 to Count - 1 do
-    if CellRect(I).Contains(X, Y) then
-      Exit(I);
-end;
-
-procedure TColorSwatchGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
-var
-  I: Integer;
-begin
-  inherited MouseMove(Shift, X, Y);
-  if not FSelectable then
-    Exit;
-  I := IndexAt(X, Y);
-  if I <> FHot then
-  begin
-    FHot := I;
-    Invalidate;
-  end;
-end;
-
-procedure TColorSwatchGrid.MouseUp(Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
-var
-  I: Integer;
-begin
-  inherited MouseUp(Button, Shift, X, Y);
-  if not FSelectable then
-    Exit;
-  I := IndexAt(X, Y);
-  if I < 0 then
-    Exit;
-  if Button = mbLeft then
-  begin
-    Selected := I;
-    if Assigned(FOnSelect) then
-      FOnSelect(Self, I);
-  end
-  else if Button = mbRight then
-  begin
-    if Assigned(FOnSwatchRightClick) then
-      FOnSwatchRightClick(Self, I);
-  end;
-end;
-
-procedure TColorSwatchGrid.MouseLeave;
-begin
-  inherited MouseLeave;
-  if FHot > -1 then
-  begin
-    FHot := -1;
-    Invalidate;
-  end;
-end;
-
-procedure TColorSwatchGrid.Draw;
-var
-  Checker: IBrush;
-  R: TRectI;
-  C: TColorB;
-  I: Integer;
-begin
-  Checker := Brushes.Checker(clSilver, clWhite, 1, 4);
-  C := clBlack;
-  for I := 0 to Count - 1 do
-  begin
-    R := CellRect(I);
-    if FColors[I].Alpha < HiByte then
-      Surface.FillRect(Checker, R);
-    FillRectColor(Surface, R, FColors[I]);
-    StrokeRectColor(Surface, R, C.Fade(0.4));
-  end;
-  { Outline the hot and selected cells. The outlines are kept inside of the
-    cells, as cells on the edges have no room around them. }
-  if (FHot > -1) and (FHot <> FSelected) then
-    StrokeRectColor(Surface, CellRect(FHot), clHighlight);
-  if FSelected > -1 then
-  begin
-    R := CellRect(FSelected);
-    StrokeRectColor(Surface, R, clHighlight);
-    R.Inflate(-1, -1);
-    StrokeRectColor(Surface, R, clWhite);
-  end;
 end;
 
 { TAdvancedColorDialogForm }

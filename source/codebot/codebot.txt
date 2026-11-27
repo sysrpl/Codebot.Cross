@@ -118,8 +118,10 @@ The easings that come with the library are Linear, Easy, EasySlow, Extend, Drop,
 
 | Unit | What you can do with it |
 | --- | --- |
-| Codebot.Networking | Resolve host names with TAddressName, and connect, listen, read, and write with TSocket. Set Secure to True to use a secure connection through OpenSSL. |
-| Codebot.Networking.Web | Parse URLs with TUrl, make HTTP requests with THttpClient, send multipart posts with THttpPost, or use WebGet and WebPost for quick requests. |
+| Codebot.Networking | Resolve host names with TAddressName, and connect, listen, read, and write with TSocket. Set Secure to True to use a secure connection through OpenSSL, and use Wait to wait for data to arrive. |
+| Codebot.Networking.Web | Parse URLs with TUrl, make HTTP requests using any method with THttpClient, send multipart posts with THttpPost, or use WebGet and WebPost for quick requests. |
+| Codebot.Networking.WebSocket | Connect to web socket servers and send and receive messages with TWebSocketClient. |
+| Codebot.Networking.DevTools | Control Chrome, Edge, and other Chromium based browsers through their remote debugging port. List and open tabs with TDevToolsBrowser, then evaluate JavaScript, navigate, click, type, take screenshots, and read scripts with TDevToolsSession. |
 | Codebot.Networking.Ftp | Browse, upload, download, rename, and delete files and folders on FTP servers using TFtpClient. |
 | Codebot.Networking.Storage | Work with buckets and files in Amazon S3 and compatible cloud storage. Amazon, Wasabi, DigitalOcean, Google, IBM, Scaleway, OVH, and Hetzner are built in, and each reads its keys from environment variables unless you set them yourself. |
 | Codebot.Networking.Unix | Connect to Unix domain sockets with TUnixClientSocket. |
@@ -182,6 +184,8 @@ The package also declares Direct2D, DirectWrite, and the Windows Imaging Compone
 | Codebot.Platform | The platform interfaces. |
 | Codebot.Networking | TAddressName and TSocket. |
 | Codebot.Networking.Web | TUrl, THttpClient, THttpPost, WebGet, and WebPost. |
+| Codebot.Networking.WebSocket | TWebSocketClient. |
+| Codebot.Networking.DevTools | TDevToolsBrowser and TDevToolsSession. |
 | Codebot.Networking.Ftp | TFtpClient. |
 | Codebot.Networking.Storage | S3 compatible cloud storage. |
 | Codebot.Networking.Unix | TUnixClientSocket. |

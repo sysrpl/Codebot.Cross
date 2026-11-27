@@ -133,6 +133,7 @@ The widgets are drawn by a theme. You can create one with NewTheme, such as `New
 | TExperienceTheme | Windows XP. |
 | TVistaTheme | Windows 7. |
 | TCupertinoTheme | macOS. |
+| TCasinoDecoTheme | An art deco casino. It also needs the Acme_regular.ttf font. |
 
 The package also includes file and picture dialogs built from widgets, with sortable columns and image previews. They are used wherever a host has no dialogs of its own, such as in an SDL window, and your scene keeps running while they are open.
 
@@ -200,6 +201,11 @@ If you want to work with OpenGL directly, the package has you covered. Codebot.O
 | Codebot.Render.Shaders | Compiles and links shaders. Ctx.Shaders loads them by name from the shaders folder of your assets. |
 | Codebot.Render.Textures | Textures loaded from bitmaps, streams, files, or pixels. Ctx.Textures holds them by name. |
 | Codebot.Render.Buffers | Vertex buffers in several layouts, and texture and shadow buffers you can render to. |
+| Codebot.Geometry.Primitives | Lit vertex buffers of solid shapes in one color: boxes, planes, spheres, cylinders, cones, tubes, tori, pills, pyramids, gears, and racks, smooth where they are round, with the number of facets of their round parts as options. |
+| Codebot.Render.Shadows | TShadowLight, a far light which casts clean shadows: it fits its shadow map to what casts shadows where the camera can see them, filters the edges, keeps tilted surfaces from shadowing themselves, and can soften shadows the higher their casters are. |
+| Codebot.Render.Shadows | TShadowLight, a far light which casts clean shadows: it fits its shadow map to what casts shadows where the camera can see them, filters the edges, keeps tilted surfaces from shadowing themselves, and can soften shadows the higher their casters are. |
+| Codebot.Render.AmbientOcclusion | Screen space ambient occlusion which darkens the ambient light where things rest on, touch, or crowd each other, from the depths and normals of what the camera sees, at full or half size, smoothed without spreading over edges. |
+| Codebot.Render.Reflections | Cheap reflections: a flat floor reflecting what stands on it, sharp where things touch and blurrier higher up; shiny walls and balls reflecting the floor and what is on it from one map drawn from above, with balls as exact spheres; and the surroundings from a light probe, drawn behind the scene and reflected. Every reflection blurs by distance and grows stronger at low angles. |
 | Codebot.Render.Fonts | Fonts kept in a texture atlas, and blocks of text. Ctx.Fonts loads them by name from the fonts folder of your assets. |
 | Codebot.Render.World | A 3D world with a camera, a grid, and a skybox. |
 
@@ -249,6 +255,11 @@ You can change how the package is built by editing render.inc, or by adding defi
 | Codebot.Render.Shaders | Shaders and shader programs. |
 | Codebot.Render.Textures | Textures. |
 | Codebot.Render.Buffers | Vertex, texture, and shadow buffers. |
+| Codebot.Geometry.Primitives | Lit vertex buffers of boxes, spheres, cylinders, pills, gears, and other solid shapes. |
+| Codebot.Render.Shadows | A light which casts shadows, and the GLSL which reads them. |
+| Codebot.Render.Shadows | A light which casts shadows, and the GLSL which reads them. |
+| Codebot.Render.AmbientOcclusion | Ambient occlusion in screen space, and the GLSL which reads it. |
+| Codebot.Render.Reflections | Reflections of a floor, of walls and balls, and of the surroundings, and the GLSL which reads them. |
 | Codebot.Render.Fonts | Texture atlas fonts and text blocks. |
 | Codebot.Render.World | The 3D world, camera, and skybox. |
 | Codebot.Render.Assets | Finds and reads the assets of your program. |

@@ -20,9 +20,16 @@ uses
   TCustomGraph draws a scrolling line graph with a label to its left. A new
   data point is added every FrameMeasure seconds, Step pixels apart. Descend
   from it and override DataPoint, DefaultMax, and InfoText to graph a value.
+  AddLine adds more lines in colors of their own, which are given their
+  values with Note. Each point of such a line is the most it was given in
+  its FrameMeasure seconds, so a single spike is not averaged away. These
+  lines share a scale of their own, whose top is the most of them in view
+  and never less than LineLeast.
 
-  TPerformanceGraph graphs the number of frames drawn each second. Add one to
-  a window and give it a Width and Height; it needs nothing else.
+  TPerformanceGraph graphs the number of frames drawn each second, averaged
+  over the last fifth of a second, and its label shows that frame rate with
+  the lowest of the last five seconds below it. Add one to a window and give
+  it a Width and Height; it needs nothing else.
 
   TMarkDownLabel is a label whose text is markdown. See its declaration for
   the markdown it understands. }
@@ -30,9 +37,19 @@ uses
 { TCustomGraph is the base class for scrolling line graphs }
 
 type
+  { TGraphLine is a line added to a graph, with the most it was given since
+    its last point }
+  TGraphLine = record
+    Data: TArrayList<Double>;
+    Color: TColorF;
+    Peak: Double;
+  end;
+
   TCustomGraph = class(TCustomWidget)
   private
     FData: TArrayList<Double>;
+    FLines: array of TGraphLine;
+    FLineLeast: Double;
     FTime: Double;
     FStart: Double;
     FLast: Double;
@@ -40,6 +57,10 @@ type
     FFrameMeasure: Double;
     FStep: Float;
     FLabelMargin: Float;
+    procedure PushPoints;
+    procedure DropPoints;
+    procedure DrawData(Canvas: ICanvas; const Rect: TRectF; const Data: TArrayList<Double>;
+      Top, Offset: Double; const Color: TColorF);
     procedure RenderData(Canvas: ICanvas; Rect: TRectF);
   protected
     function DefaultColor: TColorF; virtual;
@@ -53,6 +74,13 @@ type
     { Update takes the next data points. It is called each time the graph is
       painted, so it does not need to be called by a scene. }
     procedure Update; virtual;
+    { Add a line drawn in a color and return its index for Note }
+    function AddLine(const Color: TColorF): Integer;
+    { Give an added line a value, which its next point holds if it is the
+      most given since its last point }
+    procedure Note(Line: Integer; Value: Double);
+    { The least the top of the added lines stands for }
+    property LineLeast: Double read FLineLeast write FLineLeast;
     { The time in seconds between data points }
     property FrameMeasure: Double read FFrameMeasure write FFrameMeasure;
     { The distance in pixels between data points }
@@ -64,19 +92,52 @@ type
 { TPerformanceGraph }
 
 const
-  { The frame rate is averaged over this many of the most recent frames }
-  AverageFrames = 10;
+  { The frame rate is averaged over the frames of this many seconds }
+  AverageTime = 0.2;
+  { The lowest frame rate is the lowest of this many seconds }
+  LowestTime = 5;
+  { The lowest frame rate is kept for each AverageTime of LowestTime }
+  LowestParts = 25;
+  { The times of this many of the most recent frames are kept, enough for
+    AverageTime at over 5000 frames a second }
+  FrameTimes = 1024;
+  { A graph not painted for this many seconds was hidden, and starts over }
+  HiddenTime = 1;
+  { The added lines are given no points for this many seconds after the
+    graph starts, or starts over, as the first frames are slow and one of
+    their values would set the top of the lines while it is in view }
+  SettleTime = 1;
+  { The frame rate shown in the label is the average of the frames of each
+    period of this many seconds, changed once a period }
+  ShownTime = 0.5;
 
 type
-  { TPerformanceGraph graphs the number of frames drawn each second }
+  { TPerformanceGraph graphs the number of frames drawn each second,
+    averaged over the last AverageTime seconds. Its label shows the frame
+    rate averaged over each period of ShownTime seconds, and below it the
+    lowest of the graphed averages in the last LowestTime seconds. }
   TPerformanceGraph = class(TCustomGraph)
 	private
-    FFrameRate: LongWord;
-    { The times of the most recent frames, kept in a ring. One more time than
-      frames is kept because ten frames lie between eleven times. }
-    FTimes: array[0..AverageFrames] of Double;
+    FFrameRate: Double;
+    { The frame rate of the last whole period of ShownTime seconds, or below
+      zero before one has passed, when the label shows FFrameRate }
+    FShownRate: Double;
+    { The time the current period started and the frames drawn since }
+    FShownStart: Double;
+    FShownFrames: Integer;
+    { The times of the most recent frames, kept in a ring }
+    FTimes: array[0..FrameTimes - 1] of Double;
     FTimeCount: Integer;
     FTimeIndex: Integer;
+    { The lowest frame rate in each part of the last LowestTime seconds,
+      kept in a ring, where a part with no frame rate yet is below zero }
+    FLows: array[0..LowestParts - 1] of Double;
+    FLowIndex: Integer;
+    FLowStart: Double;
+    { The time until which the added lines are given no points }
+    FSettleEnd: Double;
+    procedure Restart(Time: Double);
+    function Lowest: Double;
 	protected
     function InfoText: string; override;
   public
@@ -191,6 +252,7 @@ begin
   FFrameMeasure := 1 / 6;
   FStep := 7.5;
   FLabelMargin := 50;
+  FLineLeast := 10;
 end;
 
 procedure TCustomGraph.Update;
@@ -206,11 +268,13 @@ begin
   if Current - FLast > FFrameMeasure then
   begin
     FData.Push(DataPoint);
+    PushPoints;
     FLast := FLast + FFrameMeasure;
     while (FLast + FFrameMeasure < Current) do
     begin
       FLast := FLast + FFrameMeasure;
       FData.Push(DataPoint);
+      PushPoints;
     end;
   end;
   FTime := Current - FStart;
@@ -218,25 +282,100 @@ begin
     FData.Delete(0);
 end;
 
+function TCustomGraph.AddLine(const Color: TColorF): Integer;
+begin
+  Result := Length(FLines);
+  SetLength(FLines, Result + 1);
+  FLines[Result].Color := Color;
+  FLines[Result].Peak := 0;
+end;
+
+procedure TCustomGraph.Note(Line: Integer; Value: Double);
+begin
+  if (Line < 0) or (Line > High(FLines)) then
+    Exit;
+  if Value > FLines[Line].Peak then
+    FLines[Line].Peak := Value;
+end;
+
+{ PushPoints adds the next point of each added line, the most it was given
+  since its last point, and starts its most over }
+
+procedure TCustomGraph.PushPoints;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FLines) do
+  begin
+    FLines[I].Data.Push(FLines[I].Peak);
+    FLines[I].Peak := 0;
+    while FLines[I].Data.Length > 5000 do
+      FLines[I].Data.Delete(0);
+  end;
+end;
+
+{ DropPoints starts the most of each added line over without adding a
+  point }
+
+procedure TCustomGraph.DropPoints;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FLines) do
+    FLines[I].Peak := 0;
+end;
+
+{ DrawData draws the points of a line from the newest at the left, where the
+  top of the rectangle stands for Top }
+
+procedure TCustomGraph.DrawData(Canvas: ICanvas; const Rect: TRectF;
+  const Data: TArrayList<Double>; Top, Offset: Double; const Color: TColorF);
+var
+  X0, Y0: Float;
+  I, J: Integer;
+begin
+  if Data.Length < 2 then
+    Exit;
+  Y0 := Rect.Bottom - Data.Last / Top * Rect.Height;
+  if Y0 < Rect.Top then
+    Y0 := Rect.Top;
+  Canvas.MoveTo(Rect.Left, Y0);
+  J := Data.Length - 1;
+  for I := 1 to Data.Length - 1 do
+  begin
+    Dec(J);
+    X0 := Rect.Left + I * FStep + Offset;
+    if X0 < Rect.Left then
+      X0 := Rect.Left;
+    if X0 > Rect.Right then
+      X0 := Rect.Right;
+    Y0 := Rect.Bottom - Data[J] / Top * Rect.Height;
+    if Y0 < Rect.Top then
+      Y0 := Rect.Top;
+    Canvas.LineTo(X0, Y0);
+    if Rect.Left + I * FStep + Offset > Rect.Right then
+      Break;
+  end;
+  Canvas.Stroke(Color);
+end;
+
+{ The top of the graphed value is the most of it in view, and never less
+  than DefaultMax. The added lines share a top of their own found the same
+  way, never less than LineLeast. }
+
 procedure TCustomGraph.RenderData(Canvas: ICanvas; Rect: TRectF);
 var
-  Offset, X, Y, X0, Y0: Float;
-  I, J: Integer;
-  C: TColorF;
+  Offset: Float;
+  Top: Double;
+  I, J, L: Integer;
 begin
   Canvas.RoundRect(Rect, 4);
-  C := Color(colorFace);
-  Canvas.Fill(C);
+  Canvas.Fill(Color(colorFace));
   Rect.Inflate(0, -4);
   Offset := (FTime - FLast + FStart) / FFrameMeasure * FStep - FStep;
-  X := Rect.Left;
-  Y := Rect.Bottom;
-  if FData.Length < 2 then
-    Exit;
   FMax := DefaultMax;
-  I := 0;
   J := FData.Length;
-  for I := 0 to FData.Length  - 1 do
+  for I := 0 to FData.Length - 1 do
   begin
     Dec(J);
     if FData[J] > FMax then
@@ -244,25 +383,22 @@ begin
     if I * FStep > Rect.Width then
       Break;
   end;
-  Canvas.MoveTo(X, Y - FData.Last / FMax * Rect.Height);
-  J := FData.Length - 1;
-  for I := 1 to FData.Length  - 1 do
+  DrawData(Canvas, Rect, FData, FMax, Offset, DefaultColor);
+  Top := FLineLeast;
+  for L := 0 to High(FLines) do
   begin
-    Dec(J);
-    X0 := X + I * FStep + Offset;
-    if X0 < Rect.Left then
-      X0 := Rect.Left;
-    if X0 > Rect.Right then
-      X0 := Rect.Right;
-    Y0 := Y - FData[J] / FMax * Rect.Height;
-    if Y0 < Rect.Top then
-      Y0 := Rect.Top;
-    Canvas.LineTo(X0, Y0);
-    X0 := X + I * FStep + Offset;
-    if X0 > Rect.Right then
-      Break;
+    J := FLines[L].Data.Length;
+    for I := 0 to FLines[L].Data.Length - 1 do
+    begin
+      Dec(J);
+      if FLines[L].Data[J] > Top then
+        Top := FLines[L].Data[J];
+      if I * FStep > Rect.Width then
+        Break;
+    end;
   end;
-  Canvas.Stroke(DefaultColor);
+  for L := 0 to High(FLines) do
+    DrawData(Canvas, Rect, FLines[L].Data, Top, Offset, FLines[L].Color);
   Rect.Inflate(0, 4);
   Canvas.RoundRect(Rect, 4);
   Canvas.Stroke(Color(colorBorder));
@@ -317,11 +453,13 @@ begin
     F.Align := fontRight;
     F.Layout := fontMiddle;
     F.Color := Color(colorText);
+    { The lines of the label are centered as a block on the middle of the
+      left edge of the graph, so any number of lines is centered vertically }
     with R.Sector(4) do
     begin
       S := InfoText.Split(#10);
       for I := 0 to S.Length - 1 do
-        C.DrawText(F, S[I] , X - 4, Y - 15 + (I * 15));
+        C.DrawText(F, S[I] , X - 4, Y + (I - (S.Length - 1) / 2) * 15);
     end;
     F.Size := Size;
     F.Align := fontCenter;
@@ -331,49 +469,136 @@ end;
 { TPerformanceGraph }
 
 function TPerformanceGraph.InfoText: string;
+var
+  ShownRate: Double;
 begin
+  ShownRate := FShownRate;
+  if ShownRate < 0 then
+    ShownRate := FFrameRate;
   Result :=
-  	IntToStr(System.Round(FMax)) + ' max'#10 +
-    IntToStr(FFrameRate) + ' fps';
+    IntToStr(System.Round(ShownRate)) + ' fps'#10 +
+    IntToStr(System.Round(Lowest)) + ' low';
+end;
+
+{ Restart forgets the frames and lowest frame rates, when the graph is first
+  painted or painted again after being hidden }
+
+procedure TPerformanceGraph.Restart(Time: Double);
+var
+  I: Integer;
+begin
+  FTimeCount := 0;
+  FTimeIndex := 0;
+  for I := 0 to LowestParts - 1 do
+    FLows[I] := -1;
+  FLowIndex := 0;
+  FLowStart := Time;
+  FFrameRate := 0;
+  FShownRate := -1;
+  FShownStart := Time;
+  FShownFrames := 0;
+  FSettleEnd := Time + SettleTime;
+end;
+
+{ Lowest is the lowest frame rate kept, or zero before there is one }
+
+function TPerformanceGraph.Lowest: Double;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to LowestParts - 1 do
+    if (FLows[I] >= 0) and ((Result < 0) or (FLows[I] < Result)) then
+      Result := FLows[I];
+  if Result < 0 then
+    Result := 0;
 end;
 
 procedure TPerformanceGraph.Update;
 var
-  Current, Oldest: Double;
-  Frames: Integer;
+  Current, Previous, Oldest: Double;
+  Frames, I: Integer;
 begin
+  Current := Main.Time;
   if FStart = 0 then
   begin
-    FStart := Main.Time;
+    FStart := Current;
     FLast := FStart;
+    Restart(Current);
+  end
+  else if FTimeCount > 0 then
+  begin
+    Previous := FTimes[(FTimeIndex + FrameTimes - 1) mod FrameTimes];
+    { A graph not painted for a while was hidden, so no points are added
+      for the time it was not painted }
+    if Current - Previous > HiddenTime then
+    begin
+      Restart(Current);
+      FLast := Current;
+    end;
   end;
-  Current := Main.Time;
   { Remember the time of this frame, replacing the oldest time when full }
   FTimes[FTimeIndex] := Current;
-  FTimeIndex := (FTimeIndex + 1) mod Length(FTimes);
-  if FTimeCount < Length(FTimes) then
+  FTimeIndex := (FTimeIndex + 1) mod FrameTimes;
+  if FTimeCount < FrameTimes then
     Inc(FTimeCount);
-  { The frame rate is the number of frames between the oldest time kept and
-    this one, divided by the time they took }
-  Frames := FTimeCount - 1;
-  if Frames > 0 then
+  { The frame which starts a period is not counted in it, so each period
+    counts the frames drawn after its start up to and including the frame
+    which ends it }
+  if Current > FShownStart then
+    Inc(FShownFrames);
+  if Current - FShownStart >= ShownTime then
   begin
-    if FTimeCount < Length(FTimes) then
-      Oldest := FTimes[0]
-    else
-      Oldest := FTimes[FTimeIndex];
+    FShownRate := FShownFrames / (Current - FShownStart);
+    FShownStart := Current;
+    FShownFrames := 0;
+  end;
+  { The frame rate is the number of frames since the oldest time kept within
+    AverageTime of this one, divided by the time they took. When the frame
+    before this one is older than that, a single slow frame, the rate is one
+    frame over the time it took. }
+  if FTimeCount > 1 then
+  begin
+    Frames := 0;
+    Oldest := Current;
+    for I := 1 to FTimeCount - 1 do
+    begin
+      Previous := FTimes[(FTimeIndex - 1 - I + FrameTimes) mod FrameTimes];
+      if (Frames > 0) and (Current - Previous > AverageTime) then
+        Break;
+      Frames := I;
+      Oldest := Previous;
+    end;
     if Current > Oldest then
-      FFrameRate := Round(Frames / (Current - Oldest));
+      FFrameRate := Frames / (Current - Oldest);
+    { Move on to the part of LowestTime this frame is in, forgetting the
+      lowest frame rates of the parts which have passed out of it }
+    while Current - FLowStart >= LowestTime / LowestParts do
+    begin
+      FLowStart := FLowStart + LowestTime / LowestParts;
+      FLowIndex := (FLowIndex + 1) mod LowestParts;
+      FLows[FLowIndex] := -1;
+    end;
+    if (FLows[FLowIndex] < 0) or (FFrameRate < FLows[FLowIndex]) then
+      FLows[FLowIndex] := FFrameRate;
   end;
   if Current - FLast > FFrameMeasure then
   begin
     FData.Push(FFrameRate);
+    if Current < FSettleEnd then
+      DropPoints
+    else
+      PushPoints;
     FLast := FLast + FFrameMeasure;
     { A stall longer than one measure shows as a gap in the graph }
     while (FLast + FFrameMeasure < Current) do
     begin
       FLast := FLast + FFrameMeasure;
       FData.Push(0);
+      if Current < FSettleEnd then
+        DropPoints
+      else
+        PushPoints;
     end;
   end;
   FTime := Current - FStart;

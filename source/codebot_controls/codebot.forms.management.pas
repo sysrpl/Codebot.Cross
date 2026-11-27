@@ -22,7 +22,7 @@ uses
 type
   FormManager = record
   private
-    class var FDefaultFont: TFont;
+    class var {%H-}FDefaultFont: TFont;
     class function GetCurrent: TCustomForm; static;
     class function GetDefaultFont: TFont; static;
   public

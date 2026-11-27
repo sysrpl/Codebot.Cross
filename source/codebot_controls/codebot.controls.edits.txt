@@ -1,3 +1,15 @@
-The Codebot.Controls.Edits unit gives you TSlideEdit, an edit for a number between Min and Max with a spin button on its right. The user can type a number, press the up and down arrow keys to change it by Step, or press the button to pop up a slide bar under the mouse and drag it. The text is formatted when the edit loses focus, and you can handle OnFormat to choose how.
+The Codebot.Controls.Edits unit gives you edits with a button on their right which drops down a popup under the edit. They are all built on TCustomPopupEdit, which you can use to write your own.
+
+| Control | Description |
+| --- | --- |
+| TSlideEdit | An edit for a number between Min and Max. The user can type a number, press the up and down arrow keys to change it by Step, or press the button to pop up a slide bar under the mouse and drag it. The text is formatted when the edit loses focus, and you can handle OnFormat to choose how. |
+| TListEdit | An edit which drops down a list of strings to choose from. The up and down arrow keys choose the string before or after without dropping down the list. Set ReadOnly to True to allow only the strings in the list. |
+| TCheckListEdit | An edit which drops down a list of strings with check boxes, and shows the checked strings joined by commas. Click a string or press space to check it, and press return to close the list. |
+
+The popup of any of these edits is shown by pressing the button, by pressing alt and the down arrow key or F4, or, when ReadOnly is True, by clicking the text. Escape and return close it.
+
+To write your own popup edit, derive from TCustomPopupEdit, create your popup form in CreatePopup, fill it in DoDropDown, and return its size from PopupSize. The popup form is a TPopupForm, whose PopupKeyDown method receives the keys pressed while it is shown. An edit can also use a popup which belongs to something else by calling SetPopup.
+
+ButtonKind chooses the button of a popup edit. A drop down button shows the popup, an ellipsis button invokes OnButtonClick, and an edit with no button gives all of its width to the text. ListPopupSize measures a popup holding a list, as the list edits use.
 
 The unit also holds TCustomRenderEdit, an edit control drawn using a surface, which is not finished yet.

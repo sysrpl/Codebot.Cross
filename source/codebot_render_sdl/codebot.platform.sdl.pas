@@ -446,6 +446,7 @@ type
     procedure SetFullscreen(Value: Boolean);
     function GetScale: Single;
     procedure Close;
+    procedure Minimize;
   end;
 
 constructor TWindowSDL.Create(Window: PSDL_Window);
@@ -491,6 +492,11 @@ begin
   SDL_GL_GetDrawableSize(FWindow, DW, DH);
   if (W > 0) and (DW > 0) then
     Result := DW / W;
+end;
+
+procedure TWindowSDL.Minimize;
+begin
+  SDL_MinimizeWindow(FWindow);
 end;
 
 { Closing the window posts a quit event, which the application handles the

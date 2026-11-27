@@ -1,0 +1,65 @@
+The Codebot.Render.Shadows unit gives you TShadowLight, a far light which casts clean shadows, and ShadowLightLighting, the GLSL your fragment shaders use to read them. Edges are smooth with no jagged steps, tilted surfaces do not shadow themselves in stripes, no shadow in view is cut off, and shadows are sharp close up and whole from far away. Soft shadows, sharp where a thing touches what its shadow falls on and softer the higher it is, can be turned on.
+
+Create the light once, while the render context is current, and give it each program which reads its shadows:
+
+```pascal
+FLight := TShadowLight.Create;
+FLight.Direction := Vec3(0.4, 1, 0.3);
+FLight.Distance := 50;
+FLight.AddProgram(FProgram);
+```
+
+Each frame, add everything which casts a shadow, fit the light to what the camera can see, record the shadow map, and draw your scene with it bound:
+
+```pascal
+FLight.BeginFit;
+for each thing which casts a shadow:
+  FLight.AddCaster(Model, Low, High);
+FLight.Fit(ViewProjection);
+if FLight.StartRecording then
+begin
+  for each thing which casts a shadow:
+    draw it with FLight.Matrix * Model
+  FLight.StopRecording;
+end;
+FLight.Bind;
+draw the scene, setting the light uniform of your shaders to FLight.ShadeMatrix
+FLight.Unbind;
+```
+
+Your fragment shader includes ShadowLightLighting before its uniforms, declares `uniform sampler2DShadow shadowMap`, set to the light's MapSlot, and calls `shadowLit(shadowMap, shadowCoord)`, where shadowCoord is `light * model * vertex` from the vertex shader, declared as `highp vec4`. It returns 1 where a point is lit and 0 where it is in shadow. Take shadow out of direct light only, never ambient light, so shadows are never black:
+
+```glsl
+float lit = shadowLit(shadowMap, shadowCoord);
+vec3 color = base * (0.3 + 0.7 * diffuse * lit) + specular * lit;
+```
+
+The program which records the map only places its vertices, with the light's Matrix times the model. Anything which changes its shape in a vertex shader must change it the same way there.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Direction | (0.4, 1, 0.3) | The direction toward the light. |
+| Middle | (0, 0, 0) | The point the light looks at. |
+| Distance | 100 | How far the light is from Middle. Its depth reaches from a twentieth of this to twice this, which must hold everything which casts. |
+| FloorPoint, FloorNormal | (0, 0, 0), (0, 1, 0) | The lowest surface which receives shadows, such as a floor or a table, and the direction up from it. |
+| LeastHalf | 1 | The least distance from the middle of the shadow map to its sides, about a few times the size of the smallest caster. |
+| Step | 0.25 | The steps the size of the map is rounded up in, about a thirtieth of the usual width of the view. |
+| Margin | 20 | The texels kept spare at each side of the map. |
+| ShadowDistance | 0 | How far from the camera shadows are seen. Zero uses the far plane of the camera. |
+| SoftShadows | False | Turns soft shadows on. They need OpenGL 3.3 or OpenGL ES 3.0, and are always off on the Raspberry Pi; ShadowLightSoft tells you if this build has them. |
+| Spread | 4 | How far the lamp spreads in degrees, which sets how fast soft shadows soften with height. 4 is a lamp near a table, 1 to 2 a ceiling light, and 0.5 the sun. |
+| Reach | 6 | The widest soft edge in texels, from 2 to 32. Small values keep soft edges smooth but narrow when the map is fitted close; large values are softer but can show stacked copies of the shadow. A slider lets it be chosen by eye. |
+| Enabled | True | Turns shadows off and on. When off nothing is recorded and every point is lit, which is handy for measuring what shadows cost. |
+| MapSlot, DepthSlot | 1, 3 | The texture slots the map is bound to. |
+
+Give distances in the units of your scene. The defaults suit a scene in meters a few meters across.
+
+AddCaster takes the box from Low to High in the mesh of a thing, placed by its model. Add every thing which casts whole, whether the camera sees it or not, and add long thin things such as rods as their own boxes. Leave out large surfaces with nothing below them, such as the floor: they only receive shadows, and can then never shadow themselves.
+
+Fit fits the shadow map to the casters the camera can see, or whose shadows it can see, out to ShadowDistance. A caster is left out only when both its box and its box moved down along the light onto the floor are wholly outside one side of the view, so a caster out of view whose shadow falls in view, or a long caster crossing the view, is kept. The map is then cut to the part the camera can see between the floor and the highest caster kept, so close to the floor the map covers only what is on the screen with very fine texels, and from far away it covers everything. The map is square, and its size and place move in steps and whole texels, so still shadows stand still while other things move. With nothing to cast in view, the last fit is kept.
+
+AddProgram sets the slots and the soft shadow uniforms of a program. Pass False for Soft to keep a program from ever drawing soft shadows, which saves their search over large surfaces such as a table.
+
+OutsideMatrix sends every point outside the shadow map, where it is lit. Give it to things drawn on their own, such as a model in a dialog, so they fall in no shadow.
+
+The edges of shadows are filtered over five by five texels in nine lookups, or three by three in four on the Raspberry Pi, weighted as a bell curve. A surface tilted to the light is pushed toward the light by its slope over the reach of the filter before it is looked up, so it does not shadow itself, while a surface square to the light is not pushed and its shadows stay tight against what casts them. Soft shadows search eight depths for what blocks the light and soften the edge with sixteen lookups over a disc, both weighted as bell curves.

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="6">
+    <Name Value="codebot_wordedit"/>
+    <Type Value="RunAndDesignTime"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+      <Other>
+        <CompilerMessages>
+          <IgnoredMessages idx5024="True"/>
+        </CompilerMessages>
+      </Other>
+    </CompilerOptions>
+    <SupportedWidgetsets Value="gtk3,win32,cocoa"/>
+    <SupportedTargetOS Value="linux,win64,darwin"/>
+    <Files>
+      <Item>
+        <Filename Value="wordedit.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.wordedit.controls.pas"/>
+        <UnitName Value="Codebot.WordEdit.Controls"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.wordedit.converters.pas"/>
+        <UnitName Value="Codebot.WordEdit.Converters"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.wordedit.dialogs.pas"/>
+        <UnitName Value="Codebot.WordEdit.Dialogs"/>
+      </Item>
+      <Item>
+        <Filename Value="codebot.wordedit.menus.pas"/>
+        <UnitName Value="Codebot.WordEdit.Menus"/>
+      </Item>
+      <Item>
+        <Filename Value="wordeditassets.res"/>
+        <Type Value="Binary"/>
+      </Item>
+      <Item>
+        <Filename Value="codebotwordeditpackage.pas"/>
+        <Type Value="Main Unit"/>
+        <UnitName Value="CodebotWordEditPackage"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="codebot_webkit"/>
+      </Item>
+      <Item>
+        <PackageName Value="LCL"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

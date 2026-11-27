@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="6">
+    <Name Value="codebot_wordedit_design"/>
+    <Type Value="DesignTime"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <SearchPaths>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+      <Other>
+        <CompilerMessages>
+          <IgnoredMessages idx5024="True"/>
+        </CompilerMessages>
+      </Other>
+    </CompilerOptions>
+    <SupportedWidgetsets Value="gtk3,win32,cocoa"/>
+    <SupportedTargetOS Value="linux,win64,darwin"/>
+    <Files>
+      <Item>
+        <Filename Value="codebot.wordedit.registration.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="Codebot.WordEdit.Registration"/>
+      </Item>
+      <Item>
+        <Filename Value="codebotwordeditdesignpackage.pas"/>
+        <Type Value="Main Unit"/>
+        <UnitName Value="CodebotWordEditDesignPackage"/>
+      </Item>
+    </Files>
+    <RequiredPkgs>
+      <Item>
+        <PackageName Value="codebot_wordedit"/>
+      </Item>
+      <Item>
+        <PackageName Value="IDEIntf"/>
+      </Item>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

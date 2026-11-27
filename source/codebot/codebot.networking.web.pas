@@ -25,7 +25,8 @@ uses
   {$ifdef use_curl}, LibCurl{$endif};
 
 { TUrl parses urls such as https://example.com:8080/resource and
-  captures the component values
+  captures the component values. The http, https, ws, wss, and ftp protocols
+  have default ports.
   See also
   <link Codebot.Networking.Web.TUrl, TUrl members> }
 
@@ -223,9 +224,17 @@ type
     function Get(const Url: TUrl): Boolean; overload;
     { Send an HTTP GET request with custom headers }
     function Get(const Url: TUrl; const Headers: TNamedStrings): Boolean; overload;
+    { Send an HTTP request using any method such as GET, PUT, or DELETE with
+      custom headers and optional content }
+    function Send(const Method: string; const Url: TUrl; const Headers: TNamedStrings;
+      const ContentType: string = ''; const Content: string = ''): Boolean;
     { Send an HTTP POST request with custom headers and content }
     function Post(const Url: TUrl; const Headers: TNamedStrings;
       const ContentType: string; const Content: string): Boolean;
+    { Send an HTTP PUT request with optional content }
+    function Put(const Url: TUrl; const ContentType: string = ''; const Content: string = ''): Boolean;
+    { Send an HTTP DELETE request }
+    function Delete(const Url: TUrl): Boolean;
     { Send an HTTP POST request with an arguments form body }
     function PostArgs(const Url: TUrl; const Args: TNamedStrings): Boolean;
     { Send an HTTP POST request with a json body }
@@ -295,6 +304,9 @@ const
   valid http response header }
 function HttpResponseHeaderExtract(var Buffer: string; out Header: string;
   out BreakStyle: string): Boolean;
+{ HttpHost returns the value of the Host header for a url, which includes the
+  port when it is not the default port of the protocol }
+function HttpHost(const Url: TUrl): string;
 { HttpRequestGet creates an http get request given a url }
 function HttpRequestGet(const Url: TUrl; const UserAgent: string = SDefaultUA): string;
 { HttpRequestPostArgs creates an http post request given a url and arguments }
@@ -326,9 +338,9 @@ begin
   S := Protocol.ToUpper;
   if S = 'FTP' then
     Result := 21
-  else if S = 'HTTP' then
+  else if (S = 'HTTP') or (S = 'WS') then
     Result := 80
-  else if S = 'HTTPS' then
+  else if (S = 'HTTPS') or (S = 'WSS') then
     Result := 443
   else
     Result := 0;
@@ -376,7 +388,7 @@ begin
   U := U.SecondOf(':');
   if U <> '' then
     Result.FPort := StrToIntDef(U, Result.FPort);
-  Result.FSecure := Result.FProtocol = 'HTTPS';
+  Result.FSecure := (Result.FProtocol = 'HTTPS') or (Result.FProtocol = 'WSS');
   Result.FValid := DomainValidate(Result.FDomain) and (Result.FPort > 0);
 end;
 
@@ -559,7 +571,6 @@ var
   Socket: TSocket;
   ReadBuffer: TReadBuffer;
   Read: Boolean;
-  Port: Word;
   C: Char;
 begin
   Result := rsNoConnect;
@@ -568,13 +579,8 @@ begin
   Socket := TSocket.Create;
   ReadBuffer := TReadBuffer.Create;
   try
-    Socket.Secure := True; //Url.Secure;
-    { Honor an explicit https port, otherwise use the standard https port }
-    if Url.Secure then
-      Port := Url.Port
-    else
-      Port := 443;
-    if Socket.Connect(Url.Domain, Port) then
+    Socket.Secure := Url.Secure;
+    if Socket.Connect(Url.Domain, Url.Port) then
     begin
       if IsCancelled then
         Exit;
@@ -763,6 +769,51 @@ function THttpClient.Process(const Url: TUrl; const Request: string): Boolean;
       Result := FResponseText;
   end;
 
+  { Decode a chunked body, where Data holds any bytes already read past the
+    header }
+  function ReadChunked(Socket: TSocket; var Data: string): Boolean;
+  var
+    Line, S: string;
+    Size, I: Integer;
+    Total: LargeWord;
+
+    function Fill: Boolean;
+    begin
+      Result := (not FCancelled) and (Socket.Read(S) > 0);
+      if Result then
+        Data := Data + S;
+    end;
+
+  begin
+    Result := False;
+    Total := 0;
+    repeat
+      I := Data.IndexOf(#13#10);
+      while I < 1 do
+      begin
+        if not Fill then
+          Exit;
+        I := Data.IndexOf(#13#10);
+      end;
+      Line := Copy(Data, 1, I - 1).FirstOf(';').Trim;
+      System.Delete(Data, 1, I + 1);
+      Size := StrToIntDef('$' + Line, -1);
+      if Size < 0 then
+        Exit;
+      { A zero size chunk ends the body, and any trailers are ignored }
+      if Size = 0 then
+        Exit(True);
+      while Length(Data) < Size + 2 do
+        if not Fill then
+          Exit;
+      if Stream.Write(Data[1], Size) <> Size then
+        Exit;
+      Total := Total + LargeWord(Size);
+      DoProgress(0, Total);
+      System.Delete(Data, 1, Size + 2);
+    until FCancelled;
+  end;
+
 const
   BufferSizeMin = $1000;
   BufferSizeDef = $10000;
@@ -807,6 +858,11 @@ begin
         Temp := Temp + S;
       until FResponseHeader.Extract(Temp);
       DoHeaderComplete;
+      if StrContains(FResponseHeader.Keys.Values['Transfer-Encoding'], 'chunked', True) then
+      begin
+        Result := ReadChunked(Socket, Temp);
+        Exit;
+      end;
       S := FResponseHeader.Keys.Values['Content-Length'];
       if S <> '' then
       begin
@@ -877,7 +933,7 @@ var
   I: Integer;
 begin
   S := 'GET ' + Url.Resource + ' HTTP/1.0'#13#10 +
-    'Host: ' + Url.Domain + #13#10;
+    'Host: ' + HttpHost(Url) + #13#10;
   for I := 0 to Headers.Count - 1 do
   begin
     Name := Headers.Names[I];
@@ -890,15 +946,17 @@ begin
   Result := Process(Url, S);
 end;
 
-function THttpClient.Post(const Url: TUrl; const Headers: TNamedStrings;
-  const ContentType: string; const Content: string): Boolean;
+function THttpClient.Send(const Method: string; const Url: TUrl; const Headers: TNamedStrings;
+  const ContentType: string = ''; const Content: string = ''): Boolean;
 var
   Name, Value: string;
   S: string;
   I: Integer;
 begin
-  S := 'POST ' + Url.Resource + ' HTTP/1.1'#13#10 +
-    'Host: ' + Url.Domain + #13#10;
+  { Some servers, such as the DevTools server in Chromium browsers, only
+    answer HTTP 1.1 requests }
+  S := Method.ToUpper + ' ' + Url.Resource + ' HTTP/1.1'#13#10 +
+    'Host: ' + HttpHost(Url) + #13#10;
   for I := 0 to Headers.Count - 1 do
   begin
     Name := Headers.Names[I];
@@ -907,15 +965,40 @@ begin
   end;
   if Content.Length > 0 then
   begin
-    S := S + 'Content-Type: ' + ContentType + #13#10;
+    if ContentType <> '' then
+      S := S + 'Content-Type: ' + ContentType + #13#10;
     S := S + 'Content-Length: ' + IntToStr(Content.Length) + #13#10;
-  end;
+  end
+  else if Method.Equals(['POST', 'PUT', 'PATCH'], True) then
+    S := S + 'Content-Length: 0'#13#10;
   if UserAgent <> '' then
     S := S + 'User-Agent: ' + UserAgent + #13#10;
   S := S + 'Connection: Close'#13#10#13#10;
   if Content.Length > 0 then
     S := S + Content;
   Result := Process(Url, S);
+end;
+
+function THttpClient.Post(const Url: TUrl; const Headers: TNamedStrings;
+  const ContentType: string; const Content: string): Boolean;
+begin
+  Result := Send('POST', Url, Headers, ContentType, Content);
+end;
+
+function THttpClient.Put(const Url: TUrl; const ContentType: string = ''; const Content: string = ''): Boolean;
+var
+  Headers: TNamedStrings;
+begin
+  Headers.Clear;
+  Result := Send('PUT', Url, Headers, ContentType, Content);
+end;
+
+function THttpClient.Delete(const Url: TUrl): Boolean;
+var
+  Headers: TNamedStrings;
+begin
+  Headers.Clear;
+  Result := Send('DELETE', Url, Headers);
 end;
 
 function THttpClient.PostArgs(const Url: TUrl; const Args: TNamedStrings): Boolean;
@@ -975,13 +1058,20 @@ begin
   end;
 end;
 
+function HttpHost(const Url: TUrl): string;
+begin
+  Result := Url.Domain;
+  if Url.Port <> ProtocolPort(Url.Protocol) then
+    Result := Result + ':' + IntToStr(Url.Port);
+end;
+
 function HttpRequestGet(const Url: TUrl; const UserAgent: string = SDefaultUA): string;
 begin
   if not Url.Valid then
     Exit('');
   Result :=
     'GET ' + Url.Resource + ' HTTP/1.0'#13#10 +
-    'Host: ' + Url.Domain + #13#10;
+    'Host: ' + HttpHost(Url) + #13#10;
   if UserAgent <> '' then
     Result := Result + 'User-Agent: ' + UserAgent + #13#10;
   Result := Result + 'Connection: Close'#13#10#13#10;
@@ -996,7 +1086,7 @@ begin
   Content := ArgsEncode(Args);
   Result :=
     'POST ' + Url.Resource + ' HTTP/1.0'#13#10 +
-    'Host: ' + Url.Domain + #13#10 +
+    'Host: ' + HttpHost(Url) + #13#10 +
     'Content-Length: ' + IntToStr(Content.Length) + #13#10 +
     'Content-Type: ' + ContentArgs + #13#10;
   if UserAgent <> '' then
@@ -1010,7 +1100,7 @@ begin
     Exit('');
   Result :=
     'POST ' + Url.Resource + ' HTTP/1.0'#13#10 +
-    'Host: ' + Url.Domain + #13#10 +
+    'Host: ' + HttpHost(Url) + #13#10 +
     'Content-Length: ' + IntToStr(Json.Length) + #13#10 +
     'Content-Type: ' + ContentJson + #13#10;
   if UserAgent <> '' then
@@ -1024,7 +1114,7 @@ begin
     Exit('');
   Result :=
     'POST ' + Url.Resource + ' HTTP/1.0'#13#10 +
-    'Host: ' + Url.Domain + #13#10 +
+    'Host: ' + HttpHost(Url) + #13#10 +
     'Content-Length: ' + IntToStr(Xml.Length) + #13#10 +
     'Content-Type: ' + ContentXml + #13#10;
   if UserAgent <> '' then
@@ -1498,15 +1588,6 @@ begin
   Result := Self;
 end;
 
-function StreamText(const Stream: TStream): string;
-var
-  C: Char;
-begin
-  Result := '';
-  C := ' ';
-  while Stream.Read(C, 1) = 1 do Result := Result + C;
-end;
-
 procedure THttpPost.Build(Url: TUrl);
 var
   Stream: TAggregateStream;
@@ -1518,7 +1599,7 @@ begin
     Exit;
   S :=
     'POST ' + Url.Resource + ' HTTP/1.1'#13#10 +
-    'Host: ' + Url.Domain + #13#10;
+    'Host: ' + HttpHost(Url) + #13#10;
   for I := 0 to FHeaderValues.Count - 1 do
     S := S +
       FHeaderValues.Names[I] + ': ' + FHeaderValues.ValueByIndex[I] + #13#10;
@@ -1540,7 +1621,7 @@ begin
     S := S +
       'Content-Type: ' + Item.MimeType + #13#10;
     if Item.Stream <> nil then
-      Stream.AddStream(Stream, False)
+      Stream.AddStream(Item.Stream, False)
     else if (Item.FileName <> '') and (FileExists(Item.FileName)) then
       Stream.AddFile(Item.FileName)
     else if Item.FileName <> '' then
@@ -1552,8 +1633,8 @@ begin
       'Connection: Close'#13#10 +
       #13#10;
     FRequest := TAggregateStream.Create;
-    TAggregateStream(FRequest).AddText(S + StreamText(Stream));
-    // TAggregateStream(FRequest).AddStream(Stream);
+    TAggregateStream(FRequest).AddText(S);
+    TAggregateStream(FRequest).AddStream(Stream);
     Exit;
   end;
   { We have determined that this is a multipart post }

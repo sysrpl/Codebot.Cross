@@ -22,6 +22,12 @@ TDetailsList.bmp ^
 TAnimationTimer.bmp ^
 TTextStorage.bmp ^
 TSlideEdit.bmp ^
+TListEdit.bmp ^
+TCheckListEdit.bmp ^
 TColorSlideEdit.bmp ^
+TColorEdit.bmp ^
+TDatePicker.bmp ^
+TDatePopupEdit.bmp ^
+TInspector.bmp ^
 TAdvancedColorDialog.bmp ^
 TExternalCommand.bmp

@@ -92,6 +92,17 @@ function AssetFindFolder(out Folder: string): Boolean;
 
 { True if an asset is in the dat file or is a file in the assets folder }
 function AssetExists(const Name: string): Boolean;
+{ The names of the assets which are files directly inside a folder of the
+  assets, such as 'sounds' for 'sounds/dice.1.mp3', with no path before
+  them. Folder is empty for the top of the assets. Those in the dat file
+  and those in the assets folder are given together, each name once, in
+  order without regard to case. Names which begin with a period are left
+  out, as they are when a dat file is built. }
+function AssetFiles(const Folder: string): TArray<string>;
+{ The names of the folders directly inside a folder of the assets, found
+  in the same places and given in the same way as AssetFiles. A folder of
+  a dat file is there when an asset is below it. }
+function AssetFolders(const Folder: string): TArray<string>;
 { Open an asset for reading, or return nil if there is no asset with the
   name. The stream must be freed. }
 function AssetOpen(const Name: string): TStream;
@@ -584,6 +595,83 @@ var
   S: string;
 begin
   Result := PackContains(Name) or AssetFindFile(Name, S);
+end;
+
+{ List the files or the folders directly inside a folder of the assets,
+  from both the dat file and the assets folder }
+
+function AssetList(const Folder: string; Folders: Boolean): TArray<string>;
+var
+  Names: TStringList;
+  Prefix, Rest, Path: string;
+  Search: TSearchRec;
+  Found: Boolean;
+  I, P: Integer;
+begin
+  Result := nil;
+  Prefix := CleanName(Folder);
+  while Copy(Prefix, Length(Prefix), 1) = '/' do
+    Delete(Prefix, Length(Prefix), 1);
+  Names := TStringList.Create;
+  try
+    Names.CaseSensitive := False;
+    Names.Sorted := True;
+    Names.Duplicates := dupIgnore;
+    EnterCriticalSection(PackLock);
+    try
+      if PackOpen then
+        for I := 0 to Length(PackEntries) - 1 do
+        begin
+          Rest := CleanName(PackEntries[I].Name);
+          if Prefix <> '' then
+          begin
+            if CompareText(Copy(Rest, 1, Length(Prefix) + 1), Prefix + '/') <> 0 then
+              Continue;
+            Delete(Rest, 1, Length(Prefix) + 1);
+          end;
+          P := Pos('/', Rest);
+          if Folders and (P > 1) then
+            Rest := Copy(Rest, 1, P - 1)
+          else if Folders or (P > 0) then
+            Continue;
+          if (Rest <> '') and (Rest[1] <> '.') then
+            Names.Add(Rest);
+        end;
+    finally
+      LeaveCriticalSection(PackLock);
+    end;
+    if Prefix = '' then
+      Found := AssetFindFolder(Path)
+    else
+      Found := AssetSearch(Prefix, True, Path);
+    if Found and (FindFirst(IncludeTrailingPathDelimiter(Path) + '*',
+      faAnyFile or faDirectory, Search) = 0) then
+    try
+      repeat
+        if (Search.Name = '') or (Search.Name[1] = '.') then
+          Continue;
+        if (Search.Attr and faDirectory <> 0) = Folders then
+          Names.Add(Search.Name);
+      until FindNext(Search) <> 0;
+    finally
+      FindClose(Search);
+    end;
+    SetLength(Result, Names.Count);
+    for I := 0 to Names.Count - 1 do
+      Result[I] := Names[I];
+  finally
+    Names.Free;
+  end;
+end;
+
+function AssetFiles(const Folder: string): TArray<string>;
+begin
+  Result := AssetList(Folder, False);
+end;
+
+function AssetFolders(const Folder: string): TArray<string>;
+begin
+  Result := AssetList(Folder, True);
 end;
 
 function AssetOpen(const Name: string): TStream;

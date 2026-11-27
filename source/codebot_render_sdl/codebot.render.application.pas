@@ -38,6 +38,7 @@ uses
   Codebot.Render.Contexts,
   Codebot.Hardware,
   Codebot.Render.Scenes,
+  Codebot.Render.Cast,
   Codebot.Interop.SDL2;
 
 { TApplication is the scene host of an SDL2 window.
@@ -52,6 +53,10 @@ uses
        size of the window
     4. The window buffers are swapped
 
+  Once the window is shown, a scene whose FrameDue is false skips 3 and 4:
+  the next event is waited for at most a millisecond and handled, and the
+  loop goes round again.
+
   When the scene has a StepInterval a step thread calls Step on the scene, as
   TGraphicsBox does. It is stopped before the scene is freed. If Step raises
   an exception the application stops and Run raises it again.
@@ -62,7 +67,11 @@ uses
   CheckSynchronize, so methods queued with TThread.Queue run between frames,
   and PlatformDispatch, so dialogs deliver their OnClose events. F1 toggles
   full screen and F2 toggles vertical sync unless the scene handles those
-  keys. }
+  keys.
+
+  While Casting is True each frame is also streamed with its sound through
+  ffmpeg to the game server on this machine, as Codebot.Render.Cast
+  describes. }
 
 type
   EApplicationError = class(Exception);
@@ -79,6 +88,7 @@ type
     FTitle: string;
     FWidth: Integer;
     FHeight: Integer;
+    FDisplay: Integer;
     FFullscreen: Boolean;
     FSizeable: Boolean;
     FDecorated: Boolean;
@@ -88,6 +98,7 @@ type
     FFrames: Integer;
     FSecond: Double;
     FFilesDropped: StringArray;
+    FCast: TGameCast;
     procedure CreateWindow;
     procedure DestroyWindow;
     procedure CreateCanvas;
@@ -102,6 +113,8 @@ type
     procedure SetHeight(Value: Integer);
   protected
     procedure SetVSync(Value: Boolean); override;
+    function GetCasting: Boolean; override;
+    procedure SetCasting(Value: Boolean); override;
   public
     { Do not create an application. Use the global Application function. }
     constructor Create(AOwner: TComponent); override;
@@ -126,6 +139,10 @@ type
     { The size of the window. While running it is the current size. }
     property Width: Integer read FWidth write SetWidth;
     property Height: Integer read FHeight write SetHeight;
+    { The display the window is centered on when it is made, counted from 0
+      in the order SDL lists them, and so the display Fullscreen covers. A
+      display which does not exist is taken as 0. }
+    property Display: Integer read FDisplay write FDisplay;
     { Fullscreen covers the desktop with the window }
     property Fullscreen: Boolean read GetFullscreen write SetFullscreen;
     { Sizeable and Decorated are used when the window is created }
@@ -264,6 +281,7 @@ procedure TApplication.CreateWindow;
 var
   Params: TOpenGLParams;
   Flags: Uint32;
+  Place: LongInt;
 begin
   if SDL_Init(SDL_INIT_VIDEO or SDL_INIT_TIMER) < 0 then
     raise EApplicationError.CreateFmt(SSDLInitFailed, [SDL_GetError]);
@@ -288,15 +306,21 @@ begin
     Flags := Flags or SDL_WINDOW_RESIZABLE;
   if not FDecorated then
     Flags := Flags or SDL_WINDOW_BORDERLESS;
-  FSDLWindow := SDL_CreateWindow(PChar(FTitle), SDL_WINDOWPOS_CENTERED,
-    SDL_WINDOWPOS_CENTERED, FWidth, FHeight, Flags);
+  { The window is centered on Display, the display index held in the low
+    bits of SDL_WINDOWPOS_CENTERED. An undefined place on a display is not
+    used, as the window manager then places the window where it likes. }
+  Place := SDL_WINDOWPOS_CENTERED;
+  if (FDisplay > 0) and (FDisplay < SDL_GetNumVideoDisplays) then
+    Place := SDL_WINDOWPOS_CENTERED or FDisplay;
+  FSDLWindow := SDL_CreateWindow(PChar(FTitle), Place, Place, FWidth, FHeight,
+    Flags);
   if (FSDLWindow = nil) and Params.MultiSampling then
   begin
     { Try again without multisampling }
     Params.MultiSampling := False;
     OpenGLSetAttributes(Params);
-    FSDLWindow := SDL_CreateWindow(PChar(FTitle), SDL_WINDOWPOS_CENTERED,
-      SDL_WINDOWPOS_CENTERED, FWidth, FHeight, Flags);
+    FSDLWindow := SDL_CreateWindow(PChar(FTitle), Place, Place, FWidth,
+      FHeight, Flags);
   end;
   if FSDLWindow = nil then
     raise EApplicationError.CreateFmt(SSDLWindowFailed, [SDL_GetError]);
@@ -352,7 +376,7 @@ var
   RenderContext: TRenderContext;
   Current: TSceneClass;
   Event: TSDL_Event;
-  Shown: Boolean;
+  Shown, Due: Boolean;
 begin
   { Started with --build-dat the program builds its dat file and ends
     without opening a window }
@@ -396,17 +420,40 @@ begin
                   FStepThread := TStepThread.Create(FScene, FScene.StepInterval);
               end;
               FFilesDropped.Clear;
-              while SDL_PollEvent(Event) <> 0 do
-                HandleEvent(Event);
-              if FTerminated then
-                Break;
-              { Read the keyboard, mouse and joysticks a scene has used }
-              ScanHardware;
-              { Run methods queued to the main thread, and deliver the events
-                of dialogs which have closed }
-              CheckSynchronize;
-              PlatformDispatch;
+              { The scene is locked against its logic thread while it is
+                given its input }
+              FScene.Lock;
+              try
+                while SDL_PollEvent(Event) <> 0 do
+                  HandleEvent(Event);
+                if FTerminated then
+                  Break;
+                { Read the keyboard, mouse and joysticks a scene has used }
+                ScanHardware;
+                { Run methods queued to the main thread, and deliver the
+                  events of dialogs which have closed }
+                CheckSynchronize;
+                PlatformDispatch;
+              finally
+                FScene.Unlock;
+              end;
               CheckStepping;
+              { A scene whose frame is not due yet is given the next event
+                as soon as it comes, waiting at most a millisecond, and no
+                frame is drawn }
+              if Shown then
+              begin
+                FScene.Lock;
+                try
+                  Due := FScene.FrameDue;
+                  if (not Due) and (SDL_WaitEventTimeout(Event, 1) <> 0) then
+                    HandleEvent(Event);
+                finally
+                  FScene.Unlock;
+                end;
+                if not Due then
+                  Continue;
+              end;
               { The time is calculated once and used for the whole frame }
               FTime := FTimer.Calculate;
               Inc(FFrames);
@@ -430,10 +477,24 @@ begin
               end;
               FContext.GetSize(FWidth, FHeight);
               FScene.Update(FWidth, FHeight, FTime);
+              { A frame being cast is read before the buffers are swapped,
+                and casting ends by itself once the stream has stopped }
+              if FCast <> nil then
+                if FCast.Active then
+                  FCast.Capture(FWidth, FHeight)
+                else
+                  FreeAndNil(FCast);
               FContext.Flip;
+              { The frame waits for the card to finish all it was given, so
+                the driver never queues frames ahead and then holds one while
+                it catches up }
+              glFinish;
             end;
           finally
             FreeScene;
+            { The cast deletes its OpenGL objects, so it is freed while the
+              context is still current }
+            FreeAndNil(FCast);
             SetSceneHost(nil);
           end;
         finally
@@ -634,6 +695,30 @@ begin
   FVSync := Value;
   if FContext <> nil then
     FContext.VSync := FVSync;
+end;
+
+function TApplication.GetCasting: Boolean;
+begin
+  Result := FCast <> nil;
+end;
+
+{ Casting starts only while running, as the cast needs the OpenGL context and
+  is freed before the window closes }
+
+procedure TApplication.SetCasting(Value: Boolean);
+begin
+  if Value = (FCast <> nil) then
+    Exit;
+  if Value then
+  begin
+    if not FRunning then
+      Exit;
+    FCast := TGameCast.Create;
+    if not FCast.Start then
+      FreeAndNil(FCast);
+  end
+  else
+    FreeAndNil(FCast);
 end;
 
 var

@@ -1,0 +1,509 @@
+Codebot WordEdit Plan
+=====================
+
+This is a working plan for the codebot_wordedit packages. Update it as we
+decide how things work and as parts are implemented. Items marked [open] are
+still to be decided.
+
+
+Goal
+----
+
+A rich text editor control that can be dropped on a form. It wraps the HugeRTE
+editor inside a TWebBrowser from codebot_webkit, and works 100% offline. The
+program using it never needs to know about HTML pages, JavaScript, or HugeRTE.
+
+Supported features are the basic word processing features HugeRTE gives us:
+paragraph styles, font family and size, bold, italic, underline,
+strikethrough, subscript, superscript, text and highlight colors, alignment,
+line height, bulleted and numbered lists, indent and outdent, links, images,
+tables, special characters, page breaks, find and replace, undo and redo, word
+count, and printing.
+
+
+Reference Project
+-----------------
+
+Projects/WordEdit stays as a standalone program and is used as the reference
+for the packages. It shows the pieces working together:
+
+  editor/editor.html    the page which sets up HugeRTE and talks to Pascal
+  editor/hugerte/       HugeRTE 1.0.14 runtime files from npm
+  main.pas, main.lfm    a form hosting TWebBrowser, handling the bridge
+
+The packages take what the reference does and move it into components. The
+reference itself is not changed to use the packages unless we decide to.
+
+
+Packages
+--------
+
+codebot_wordedit         runtime, requires codebot_webkit and the LCL
+codebot_wordedit_design  design time, requires codebot_wordedit and IDEIntf
+
+Both support the gtk3, win32, and cocoa widgetsets, the same as
+codebot_webkit.
+
+Units follow the library naming of dotted lowercase file names:
+
+  codebot.wordedit.controls.pas      TCustomWordEdit and TWordEdit, later
+                                     the toolbars and the binding
+  codebot.wordedit.menus.pas         TWordEditMenu, a main menu for an editor
+  codebot.wordedit.dialogs.pas       TWordEditFindDialog, find and replace,
+                                     and TWordEditImageDialog
+  codebot.wordedit.registration.pas  registers components (design package)
+
+Each unit gets a .txt document beside it, and each package gets a README.md
+and a package .txt document, the same as the other packages. The packages
+are also added to packages.txt in the source folder.
+
+
+Components
+----------
+
+TCustomWordEdit and TWordEdit
+  The editor control. TWordEdit publishes the useful properties and events
+  of TCustomWordEdit. It will have no main menu and no HugeRTE toolbar, so it
+  shows only the document, and commands come from Pascal code or from bound
+  toolbars.
+
+  First version (written): the HugeRTE toolbar is shown at runtime while we
+  test, but not in the designer preview. The menu bar and status bar are off
+  by default, in the preview and at runtime. The MenuBar, ToolBar, and
+  StatusBar properties turn them on or off. The File commands of the reference are left out,
+  leaving only preview and print.
+
+  At runtime the control paints only white until the browser covers it. The
+  fake rich text is drawn at design time only.
+
+TWordEditMenu (written, Codebot.WordEdit.Menus)
+  A TMainMenu made for an editor, so the form is not filled with menu items.
+  Editor names the editor the commands run on. Parts chooses which top level
+  menus are built (File, Edit, View, Insert, Format, Tools, Table, Help),
+  and Icons shows icons beside the items.
+
+  The items are built at runtime only, in Loaded for a menu read with its
+  form, and are owned by the menu, so they are not stored with the form and
+  do not become fields of it. Items added in the designer are kept. A top
+  level menu of the designer with the same caption as a built one, such as
+  File with New, Open, and Save, receives the built items after a separator.
+
+  The File menu always has New, Open, Save, Save As, Preview, Print, and
+  Exit. The menu opens and saves html and OpenDocument text with its own
+  dialogs, keeps FileName (OnFileChange tells the form, such as to update
+  its caption), and asks to save changes before a document is replaced or
+  the form closes, through a close handler it adds to the form owning it.
+  New, Open, Save, and Save As have the usual shortcuts, with ssModifier so
+  macOS uses Command. NewDocument, OpenDocument, Save, SaveAs, and
+  CanDiscard are public.
+
+  Edit has Find (Ctrl+F) and Replace (Ctrl+H), which show the find dialog
+  of the editor.
+
+Image Dialog (written, Codebot.WordEdit.Dialogs)
+  The image plugin of HugeRTE is not loaded. The page registers its own
+  image button, menu item, context menu, and mceImage command, and double
+  clicking an image opens it too. Each sends the selected image as json
+  (src, alt, width, height, align) with the imagedialog command, or an
+  empty object for a new image. After the prompt returns, the control shows
+  TWordEditImageDialog, a modal form built in code, and calls applyImage
+  with the result, or null when cancelled.
+
+  The dialog shows a preview, browses with BrowseImage (OnPickImage or the
+  open dialog of the system), and sets the description, width and height
+  with Keep proportions and Original size, and placement: in line, left or
+  right with text wrapping (float), or centered (block with auto margins).
+  Margins (top, right, bottom, left, in pixels) are set in the dialog.
+  Choosing a placement fills in its usual margins: none in line, 16 right
+  and 8 below when left, 16 left and 8 below when right, and 8 above and
+  below when centered, whose left and right margins stay automatic.
+  Images are stored as data uris (ImageFileToUri). The open dialog of the
+  system is never shown over the image dialog: on GTK3 a modal system
+  dialog over a modal form left the form hidden but still modal, which
+  stopped the program. Insert shows the open dialog first, and Browse
+  closes the image dialog (mrRetry), browses, and shows it again. Public: ShowImageDialog,
+  BrowseImage, TWordEditImage, TWordEditImageAlign.
+  [open] Captions and borders, which the HugeRTE dialog had, are not set by
+  this dialog.
+
+Find and Replace (written, Codebot.WordEdit.Dialogs)
+  TWordEditFindDialog is a form built in code, owned by its editor and
+  created the first time ShowFindDialog is called. It stays open beside the
+  form of the editor, with Find next, Find previous, Replace, Replace all,
+  Close, Match case, Whole words, and a status such as "3 of 12". A short
+  selection becomes the text to find. Closing it removes the highlights and
+  leaves the last match selected.
+
+  The editor drives the search plugin of HugeRTE through a search request,
+  a json object with op (find, next, prev, replace, replaceall, done), text,
+  matchCase, and wholeWord. The page replies with the selected match and the
+  number of matches, read from the match markers of the plugin. The public
+  methods are Find, FindNext, FindPrevious, Replace, ReplaceAll, EndSearch,
+  ShowFindDialog, SearchIndex, and SearchCount. Ctrl+F and Ctrl+H in the
+  page call the control instead of opening the HugeRTE dialog.
+
+  TWordEditCommand names every command and submenu. Item[Command] returns
+  the built item, so code can hide one, change its caption, or give it a
+  shortcut. Execute(Command) runs a command on the editor. The commands map
+  to HugeRTE commands, or to public methods of the editor for print, undo,
+  redo, select all, the clipboard (CutToClipboard, CopyToClipboard,
+  PasteFromClipboard), and colors (ChooseColor). Colors use the
+  TAdvancedColorDialog of codebot_controls, for the menu items and for the
+  custom color item of the toolbar color buttons, whose HugeRTE color picker
+  dialog the page replaces with the colordialog command.
+
+  Icons come from the Material Design Icons font. Each glyph is drawn white
+  on black and its brightness becomes the alpha of an image in the color of
+  menu text, which works the same on Windows, Linux, and macOS. The images
+  are kept in an image list owned by the menu, which becomes its Images.
+  Items added in the designer show an icon when their Tag is a code point
+  of the font ($F0000 to $FFFFF), entered as a decimal number.
+  Owner drawn menus were not used, since they are not drawn the same way on
+  every platform and the whole item would have to be drawn.
+
+  Cut, Copy, and Paste are carried out by the editor with the LCL clipboard,
+  since the page cannot use the clipboard from a script. Copy asks the page
+  for the selection (selectionhtml and selectiontext). Paste inserts html,
+  then an image as a png data uri, then plain text.
+  [open] Items are not checked or disabled to follow the selection yet. The
+  editor needs a list of listeners besides OnSelectionChange, which the
+  toolbars need too.
+  [open] Rebuild is not called by itself when the theme changes the color of
+  menu text.
+  [open] No shortcuts are given to the items, since the editor already
+  handles its keys and a menu shortcut could run a command twice.
+  The Formats submenu of HugeRTE is left out, since Blocks and Align cover
+  it.
+
+TWordEditToolBar
+  A native LCL toolbar which sends commands to an editor and shows the
+  formatting of its selection. There can be several on a form.
+  [open] One toolbar class with a property choosing its button groups, like
+  the Buttons set of TWebAddressBar, or separate classes such as a file
+  toolbar, a formatting toolbar, a paragraph toolbar, and an insert toolbar.
+
+TWordEditBinding
+  A TComponentBinding from Codebot.Binding, modeled on TExplorerBinding in
+  codebot_windows_shell. It links an editor to its toolbars.
+
+
+Design Time
+-----------
+
+At design time TWordEdit creates no browser. It paints a white window with
+some fake rich text, such as a heading, a paragraph with bold and italic
+words, and a short list, so the form looks like it will at runtime.
+
+All published properties are set in the object inspector and stored in the
+form, and are applied when the browser is created at runtime.
+
+The toolbars paint their buttons at design time, so they can be laid out.
+
+The design package registers the components and their palette icons, and
+adds a component editor for TWordEditBinding to choose the bound controls,
+like TExplorerBindingEditor.
+Decided: the palette tab is Codebot Word Edit. TWordEdit and TWordEditMenu
+are registered there by codebot.wordedit.registration.pas (written).
+Palette icons (written): Win95 style 28 by 28, 16 color bitmaps with the
+palette of the webkit icons, in palette/wordedit. Its make script builds
+them into palette_icons.res in the design package, which the registration
+unit loads with {$r palette_icons.res}. The toolbars and binding get icons
+once they exist.
+
+
+Runtime
+-------
+
+When its window is created TWordEdit creates a TWebBrowser inside itself,
+aligned to fill the control, and loads the editor page. When HugeRTE reports
+it is ready, the control applies its properties and loads its content.
+
+Changes made before the editor is ready, such as setting the content, are
+kept and applied once it is ready, the same way TWebBrowser keeps changes
+made before its window exists.
+
+If the browser engine is missing, TWebBrowser already shows a message, and
+TWordEdit should report it the same way.
+
+The browser is locked down as in the reference:
+  - Only the editor page is allowed to load. Links, dropped files, and
+    embedded web media are not followed, so the control never goes online.
+  - The native context menu is only shown where the user can type, since it
+    offers Reload, which would lose the document. HugeRTE shows its own menu
+    for links, images, and tables.
+
+
+Delivering HugeRTE and the Page
+-------------------------------
+
+The reference loads editor.html and HugeRTE with file:// from a folder next
+to the program. No socket or web server is needed.
+
+Decided: the files are stored in wordeditassets.res and written to a cache
+folder of the user the first time an editor is created in a program run,
+then loaded with file://. The folder is
+
+  Linux    $XDG_CACHE_HOME/codebot/wordedit/<checksum>/ or ~/.cache/...
+  Windows  %LOCALAPPDATA%\codebot\wordedit\<checksum>\
+
+where the checksum covers the names and contents of all assets, so programs
+built with different assets never write over each other. A .complete file
+marks a folder as fully written, and such a folder is not written again.
+
+Later option: serving the files from memory through a custom uri scheme.
+WebKitGTK has webkit_web_context_register_uri_scheme and WebView2 has
+AddWebResourceRequestedFilter, but codebot_webkit would need to support
+them on all three platforms.
+
+The page and the html, css, and js files of HugeRTE are kept in the .assets
+folder of the package with generic names, wordeditasset001 to
+wordeditasset210, without extensions. .assets/names.txt lists the original
+path of each one, which must be restored before the page is loaded.
+.assets/make builds them into wordeditassets.res using lazres, storing each
+asset as RCDATA named after its file and names.txt as wordeditnames. Run it
+again whenever an asset changes.
+
+wordeditasset001 is the page of the control. It differs from editor.html of
+the reference: it reads its settings from the control before creating the
+editor, and has no File commands.
+
+The HugeRTE runtime is about 7.3 MB. Unused plugins and skins could be left
+out to make it smaller.
+
+
+The Bridge
+----------
+
+Pascal to page: TWebBrowser.ExecuteScript runs a script in the page, for
+example
+
+  hugerte.activeEditor.execCommand("Bold");
+
+ExecuteScript returns nothing, so results come back through the page to
+Pascal channel below.
+
+Page to Pascal: the page calls prompt('wordedit:<command>', data). The
+control handles OnScriptDialog, carries out the command, and answers with
+the text prompt returns, or null to decline. The call is synchronous, so the
+page can wait for an answer, and native dialogs can be shown from it.
+
+Commands used by the reference: ready, modified, ask, new, open, save,
+saveas, image, exit.
+
+Commands used by the control (written):
+  config     the page asks for the settings of the control as json
+  ready      the editor was created, and the control returns the content
+  change     the user changed the document
+  modified   the modified state changed, 1 or 0
+  selection  the selection moved or its formatting changed
+  reply      the answer to a request, the id of the request, a line feed,
+             and the value
+  image      the user is browsing for an image, and the control returns a
+             data uri
+
+Functions of the page called by the control: load, request, setModified,
+setReadOnly, exec, insertHtml, focus, print. Strings are passed to them
+encoded with JsonStringEncode.
+
+Requests: when the control needs a value right away, such as Html or Text,
+it calls wordedit.request(id, what) and processes messages until the reply
+with the same id arrives, or 5 seconds pass. The html is kept by the control
+and only requested when the document changed since it was last fetched.
+[open] Processing messages inside a property getter can run other events
+in the middle of the caller. An asynchronous way to get the content may be
+needed later.
+
+Settings the editor is created with (menu bar, toolbar, status bar, page
+view, theme, spell check, placeholder, content style) reload the page when
+changed after the editor is ready. The content and the modified state are
+kept. ReadOnly is applied without reloading.
+
+[open] When the window of the browser is recreated the page is loaded
+again, and changes made since the html was last fetched are lost.
+
+The control replaces most of these with its own commands. The page reports
+state and asks for things it cannot do itself, such as picking an image
+file. File handling moves to the program using the control.
+
+[open] Whether the page is generated by the control as a string, which keeps
+the setup of HugeRTE in Pascal, or is a fixed file with settings passed to it
+when it is ready.
+
+
+Properties
+----------
+
+[open] The list of properties. Candidates:
+
+  Content or Html       the html of the document body
+  Text                  the plain text of the document
+  Modified              the document has unsaved changes
+  ReadOnly              the user cannot edit the document
+  ContentStyle          css applied to the document
+  DefaultFont           the font family and size of new documents
+  FontFamilies          the fonts offered by the toolbars
+  FontSizes             the sizes offered by the toolbars
+  PageView              show the document as a page or fill the control
+  Theme                 light, dark, or follow the system
+  Plugins or Features   which HugeRTE features are enabled
+  SpellCheck            use the spell checker of the browser
+  Binding               the binding the editor belongs to
+
+
+Methods
+-------
+
+[open] The list of methods. Candidates:
+
+  Clear                         start a new empty document
+  LoadFromFile, SaveToFile      read and write html documents
+  LoadFromStream, SaveToStream
+  ExecCommand                   run any HugeRTE command by name
+  Bold, Italic, Underline, Indent, Outdent, and other formatting commands
+  InsertImage, InsertTable, InsertLink
+  Undo, Redo, CanUndo, CanRedo
+  Cut, Copy, Paste, SelectAll
+  Find, Replace
+  Print
+  SetFocus
+
+
+Events
+------
+
+[open] The list of events. Candidates:
+
+  OnReady            the editor finished loading
+  OnChange           the document changed
+  OnModifiedChange   Modified changed
+  OnSelectionChange  the selection or its formatting changed
+  OnPickImage        the user wants to insert an image from a file, so the
+                     program can show its own dialog or allow the default
+
+
+Formatting State
+----------------
+
+When the selection moves or its formatting changes, the page reports the
+state to Pascal: bold, italic, underline, strikethrough, subscript,
+superscript, font family, font size, paragraph style, alignment, list type,
+colors, and whether undo and redo are possible. HugeRTE reports this through
+its NodeChange event and queryCommandState and queryCommandValue.
+
+The editor keeps the last state and passes it to its binding with
+FBinding.Change(Self, State), and the binding passes it on to each toolbar
+in DoChange, so the toolbars always show the formatting of the selection.
+
+[open] The record or class holding the state, and how often it is sent, as
+NodeChange fires often while typing.
+
+
+Toolbars
+--------
+
+The toolbars are native controls and use the Material Design Icons font from
+the library for their icons, as codebot_webkit does for its glyphs.
+
+Commands go from a toolbar to the binding, which forwards them to the bound
+editor, like TExplorerBinding.Preview. When a binding holds more than one
+editor, commands go to the editor which last had the focus.
+
+The parts of the HugeRTE toolbar which must be rebuilt natively:
+  - Buttons for the simple commands
+  - Drop downs for paragraph style, font family, font size, and line height
+  - Color pickers for text and highlight colors
+  - Buttons for lists, with their styles
+  - Insert link, image, and table, which can open the HugeRTE dialogs or
+    native dialogs [open]
+
+
+Images
+------
+
+Images are stored inside the document as base64 data uris, as in the
+reference. Pasted and dropped images are converted the same way, by an
+images_upload_handler which returns a data uri.
+
+
+Printing
+--------
+
+As in the reference, only the document is printed. The page copies the
+content into a print area which is the only thing shown by its print css,
+and calls window.print.
+
+
+Platform Notes
+--------------
+
+Linux with GTK3 is the primary platform. Windows and macOS follow
+codebot_webkit. Things to check on each:
+  - prompt with large default text, as documents with images can be several
+    megabytes
+  - window.print in the web view
+  - file:// access to scripts and styles next to the page
+
+
+Document Formats
+----------------
+
+HTML and OpenDocument text (.odt) are loaded and saved by LoadFromFile and
+SaveToFile, which choose the format by the file extension (written).
+
+HTML is saved as one file, with a style block in the head, inline styles,
+and images as data uris.
+
+OpenDocument is converted natively in codebot.wordedit.converters.pas
+(unit Codebot.WordEdit.Converters), with no outside program:
+  - The zip is read and written with the Zipper unit of Free Pascal, and the
+    xml is read with Codebot.Text.Xml. Mixed text and elements are walked
+    with the xpath node().
+  - Loading: OdtToHtml turns paragraphs, headings, styles (resolved through
+    their parents into inline css), lists with their numbering, tables with
+    spans, links, tabs, spaces, line breaks, page breaks, images, and
+    footnotes into html.
+  - Saving: the page serializes the body with XMLSerializer, which the
+    control requests as xhtml, and HtmlToOdt writes content.xml, styles.xml,
+    meta.xml, the manifest, and the images. Each distinct set of formatting
+    becomes an automatic style. Pages are letter size with one inch margins.
+  - Lost in a round trip: page layout, headers and footers, comments,
+    tracked changes, named styles (they become direct formatting), and
+    fields other than their displayed text.
+
+Codebot.Text.Xml uses libxml2 on Linux and MSXML on Windows. The MSXML
+backend was changed to behave like libxml2: names have no namespace
+prefix, child node lists hold only elements, attribute lists leave out
+namespace declarations, ByName matches names without their prefix, and
+white space only text is kept (preserveWhiteSpace).
+[open] DOCX could be added the same way later.
+
+
+Not Supported For Now
+---------------------
+
+HugeRTE has none of these, and they would need more work:
+  - Zoom levels such as 200% or page width, which could scale only the
+    document area
+  - A whole page view, which needs fixed page sizes and page boundaries
+  - A ruler and page margins
+
+Font dialog (written): TWordEditFontDialog in Codebot.WordEdit.Dialogs lists
+  Screen.Fonts drawn in themselves, with style, size, effects (underline,
+  strikethrough, small caps, all caps), position, letter spacing, text and
+  highlight colors through TAdvancedColorDialog, and a preview. Shown by
+  ChooseFont, Format > Font... and Ctrl+D. The page sends the font of the
+  selection (fontdialog) and applies only the properties that changed
+  (applyFont), using custom formats for weight, style, caps, and spacing.
+
+Clipboard keys (written): Ctrl+X, Ctrl+C, and Ctrl+V in the page send cut,
+  copy, and paste to the control, which uses the LCL clipboard like the
+  Edit menu.
+
+Recent files (written): File > Open recent in TWordEditMenu, kept in
+  RecentFilesFile (recentfiles.txt in the application config directory by
+  default), MaxRecentFiles (default 10, 0 hides it), RecentFiles,
+  OpenFile, and ClearRecentFiles. Missing files are removed when chosen.
+
+  [open] Spell checking on GTK: codebot_webkit does not call
+  webkit_web_context_set_spell_checking_enabled, so WebKitGTK shows no
+  misspellings. There is no grammar checker.

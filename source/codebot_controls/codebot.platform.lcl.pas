@@ -170,6 +170,7 @@ type
     procedure WriteTitle;
     procedure WriteFullscreen;
     procedure CloseForm;
+    procedure MinimizeForm;
   public
     constructor Create(Control: TWinControl);
     destructor Destroy; override;
@@ -179,6 +180,7 @@ type
     procedure SetFullscreen(Value: Boolean);
     function GetScale: Single;
     procedure Close;
+    procedure Minimize;
   end;
 
 constructor TWindowLCL.Create(Control: TWinControl);
@@ -239,6 +241,23 @@ begin
     F.WindowState := wsFullScreen
   else
     F.WindowState := wsNormal;
+end;
+
+procedure TWindowLCL.MinimizeForm;
+var
+  F: TCustomForm;
+begin
+  F := Form;
+  if F <> nil then
+    F.WindowState := wsMinimized;
+end;
+
+{ Minimizing the form is queued to the main thread, as the scene may run on
+  a thread of its own }
+
+procedure TWindowLCL.Minimize;
+begin
+  QueueMain(MinimizeForm);
 end;
 
 procedure TWindowLCL.CloseForm;

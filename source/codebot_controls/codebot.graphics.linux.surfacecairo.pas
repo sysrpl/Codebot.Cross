@@ -47,17 +47,32 @@ function NewScreenCaptureGtk: IBitmap;
 implementation
 
 {$ifdef linux}
+{ Glib, gdk pixbuf, and pango are used by both gtk2 and gtk3, but each build
+  uses the bindings which belong to its widgetset. Gtk2 builds use the
+  bindings of the gtk2 package of Free Pascal, and gtk3 builds use the gtk3
+  bindings of the LCL, so a gtk3 build does not need the gtk2 package. }
 uses
-  GLib2, Gdk2Pixbuf, Cairo, Pango, PangoCairo,
+  Cairo,
   {$ifdef lclgtk2}
+  GLib2, Gdk2Pixbuf, Pango, PangoCairo,
   Gdk2, Gtk2, Gtk2Def, Gtk2Proc, Gtk2Int, Gtk2Extra;
   {$endif}
   {$ifdef lclgtk3}
+  LazGLib2, LazGObject2, LazGdkPixbuf2, LazPango1,
   LazGdk3, LazGtk3, Gtk3Objects;
   {$endif}
 
 const
   Delta = 0.5;
+{$ifdef lclgtk3}
+  { The libraries of the routines declared in this unit, which the gtk2
+    bindings declare as gdkpixbuflib and pangolib }
+  gdkpixbuflib = LazGdkPixbuf2_library;
+  pangolib = LazPango1_library;
+  { The pango cairo library. LazPangoCairo1 is not used as it declares its
+    routines with the types of the cairo unit of the LCL rather than Cairo. }
+  pangocairolib = 'libpangocairo-1.0.so.0';
+{$endif}
 
 { Friendly cairo types }
 
@@ -117,6 +132,18 @@ procedure pango_layout_set_ellipsize(layout: PPangoLayout;
 function pango_layout_get_ellipsize(layout: PPangoLayout): TPangoEllipsizeMode; cdecl; external pangolib;
 function pango_layout_is_ellipsized(layout: PPangoLayout): GBoolean; cdecl; external pangolib;
 function pango_attr_letter_spacing_new(letter_spacing: Integer): PPangoAttribute; cdecl; external pangolib;
+
+{$ifdef lclgtk3}
+{ Pango cairo routines declared with the types of the Cairo unit, which match
+  the cairo contexts this unit creates }
+
+function pango_cairo_create_layout(cr: Pcairo_t): PPangoLayout; cdecl; external pangocairolib;
+procedure pango_cairo_update_layout(cr: Pcairo_t; layout: PPangoLayout); cdecl; external pangocairolib;
+procedure pango_cairo_show_layout(cr: Pcairo_t; layout: PPangoLayout); cdecl; external pangocairolib;
+procedure pango_cairo_layout_path(cr: Pcairo_t; layout: PPangoLayout); cdecl; external pangocairolib;
+procedure pango_cairo_context_set_font_options(context: PPangoContext;
+  options: Pcairo_font_options_t); cdecl; external pangocairolib;
+{$endif}
 
 type
   TCairoMatrixHelper = record helper for TCairoMatrix
@@ -2405,7 +2432,9 @@ begin
     FlipPixels;
     A := GetStr(FileName);
     B := GetStr(S);
-    gdk_pixbuf_save(FBuffer, A, B, nil);
+    { The save routine which takes no options, as gdk_pixbuf_save reads its
+      options until it finds a nil, which neither binding passes }
+    gdk_pixbuf_savev(FBuffer, A, B, nil, nil, nil);
     FreeStr(B);
     FreeStr(A);
     FNeedsFlip := True;

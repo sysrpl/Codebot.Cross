@@ -21,6 +21,9 @@ uses
   Codebot.Graphics.Windows.SurfaceD2D, 
   Codebot.Forms.ColorDialog, 
   Codebot.Graphics.MacOS.SurfaceQuartz, 
+  Codebot.Controls.Calendar, Codebot.Controls.Inspector, 
+  Codebot.Controls.Inspector.Editors, Codebot.Controls.ColorEdit, 
+  Codebot.Controls.Inspector.Properties, Codebot.Controls.Panes, 
   LazarusPackageIntf;
 
 implementation
