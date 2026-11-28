@@ -168,6 +168,8 @@ type
     { The error code of the last failed read or write, which can be compared
       to the E constants in Codebot.Interop.Sockets such as ECONNRESET }
     property LastError: LongInt read FLastError;
+    { The handle of the socket in the system, for options set with setsockopt }
+    property Handle: TSocketHandle read FHandle;
   end;
 
 { TTransmitEvent can be reused to indicate progress of socket reading or writing.
