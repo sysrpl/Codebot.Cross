@@ -29,6 +29,7 @@ type
     FMinFilter: TTexFilter;
     FWrap: Boolean;
     FMipmaps: Boolean;
+    FGray: Boolean;
     procedure ApplyFilters;
     procedure ApplyWrap;
     function GetActive: Boolean;
@@ -43,11 +44,12 @@ type
       minify filter samples from the mipmaps. }
     procedure GenerateMipmaps;
     { Load a texture from straight alpha RGBA pixels, four bytes per pixel,
-      with the first row at the top of the image }
+      or when Gray is set from one byte per pixel, with the first row at the
+      top of the image }
     procedure LoadFromData(Width, Height: Integer; Pixels: Pointer);
     { Load a texture from a bitmap. Bitmap pixels are converted from
       premultiplied BGRA to the straight alpha RGBA used by the render
-      context blend function. }
+      context blend function, or when Gray is set to the red of each pixel. }
     procedure LoadFromBitmap(Bitmap: IBitmapData);
     { Load a texture from a stream }
     procedure LoadFromStream(Stream: TStream);
@@ -75,6 +77,11 @@ type
     property MinFilter: TTexFilter read FMinFilter write SetMinFilter;
     { Texture wrapping }
     property Wrap: Boolean read FWrap write SetWrap;
+    { When set before the texture is loaded, the texture holds one channel of
+      one byte per pixel, which shaders read as red, using a quarter of the
+      memory of RGBA. A gray image, such as a height map, is loaded from the red
+      of its pixels. }
+    property Gray: Boolean read FGray write FGray;
     { The underlying handle of the texture }
     property Handle: Integer read FHandle;
   end;
@@ -166,10 +173,21 @@ begin
   Push;
   ApplyFilters;
   ApplyWrap;
-  { Rows of any width are tightly packed }
+  if FGray then
+  begin
+    { Rows of one byte per pixel are tightly packed at any width }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, Width, Height, 0, GL_RED,
+      GL_UNSIGNED_BYTE, Pixels);
+  end
+  else
+  begin
+    { Rows of any width are tightly packed }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, Width, Height, 0, GL_RGBA,
+      GL_UNSIGNED_BYTE, Pixels);
+  end;
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, Width, Height, 0, GL_RGBA,
-    GL_UNSIGNED_BYTE, Pixels);
   Pop;
 end;
 
@@ -186,8 +204,19 @@ begin
     Exit;
   end;
   Data := nil;
-  SetLength(Data, Bitmap.Width * Bitmap.Height * 4);
   Source := Bitmap.Pixels;
+  if FGray then
+  begin
+    SetLength(Data, Bitmap.Width * Bitmap.Height);
+    for I := 0 to Bitmap.Width * Bitmap.Height - 1 do
+    begin
+      Data[I] := Source.Red;
+      Inc(Source);
+    end;
+    LoadFromData(Bitmap.Width, Bitmap.Height, @Data[0]);
+    Exit;
+  end;
+  SetLength(Data, Bitmap.Width * Bitmap.Height * 4);
   Dest := @Data[0];
   for I := 0 to Bitmap.Width * Bitmap.Height - 1 do
   begin
