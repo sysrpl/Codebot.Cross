@@ -19,18 +19,21 @@ type
   private
     FFrameBuffer: Integer;
     FDepthBuffer: Integer;
+    FLastFrameBuffer: Integer;
     FTexture: Integer;
     FWidth: Integer;
     FHeight: Integer;
   public
-    { Create a new texture buffer using a specific size in pixels }
-    constructor Create(Width, Height: Integer);
+    { Create a new texture buffer using a specific size in pixels. Without
+      Depth no depth buffer is made, and only color is recorded. }
+    constructor Create(Width, Height: Integer; Depth: Boolean = True);
     destructor Destroy; override;
     { Change the size of the buffer }
     procedure Resize(Width, Height: Integer);
-    { Start recording to a texture }
-    procedure StartRecording;
-    { Stop recording leaving texture with the rendered pixels }
+    { Start recording to a texture, clearing it first when Clear is true }
+    procedure StartRecording(Clear: Boolean = True);
+    { Stop recording leaving texture with the rendered pixels, and drawing
+      again to the frame buffer which was bound when recording started }
     procedure StopRecording;
     { Texture is the location where the render is recorded }
     property Texture: Integer read FTexture;
@@ -361,11 +364,12 @@ uses
 {$region texture buffer}
 { TTextureBuffer }
 
-constructor TTextureBuffer.Create(Width, Height: Integer);
+constructor TTextureBuffer.Create(Width, Height: Integer; Depth: Boolean = True);
 begin
   inherited Create(nil);
   glGenFramebuffers(1, @FFrameBuffer);
-  glGenRenderbuffers(1, @FDepthBuffer);
+  if Depth then
+    glGenRenderbuffers(1, @FDepthBuffer);
   glGenTextures(1, @FTexture);
   Ctx.PushTexture(FTexture);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -386,18 +390,22 @@ begin
     Exit;
   FWidth := Width;
   FHeight := Height;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, @FLastFrameBuffer);
   Ctx.PushTexture(FTexture);
   glBindFramebuffer(GL_FRAMEBUFFER, FFrameBuffer);
-  glBindRenderbuffer(GL_RENDERBUFFER, FDepthBuffer);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FWidth, FHeight, 0, GL_RGBA,
     GL_UNSIGNED_BYTE, nil);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
     GL_TEXTURE_2D, FTexture, 0);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, FWidth, FHeight);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-    GL_RENDERBUFFER, FDepthBuffer);
-  glBindRenderbuffer(GL_RENDERBUFFER, 0);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if FDepthBuffer <> 0 then
+  begin
+    glBindRenderbuffer(GL_RENDERBUFFER, FDepthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, FWidth, FHeight);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+      GL_RENDERBUFFER, FDepthBuffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+  end;
+  glBindFramebuffer(GL_FRAMEBUFFER, FLastFrameBuffer);
   Ctx.PopTexture;
 end;
 
@@ -405,23 +413,29 @@ destructor TTextureBuffer.Destroy;
 begin
   glBindRenderbuffer(GL_RENDERBUFFER, 0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  glDeleteRenderbuffers(1, @FDepthBuffer);
+  if FDepthBuffer <> 0 then
+    glDeleteRenderbuffers(1, @FDepthBuffer);
   glDeleteFramebuffers(1, @FFrameBuffer);
   glDeleteTextures(1, @FTexture);
   inherited Destroy;
 end;
 
-procedure TTextureBuffer.StartRecording;
+procedure TTextureBuffer.StartRecording(Clear: Boolean = True);
 begin
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, @FLastFrameBuffer);
   glBindFramebuffer(GL_FRAMEBUFFER, FFrameBuffer);
   Ctx.PushViewport(0, 0, FWidth, FHeight);
-  Ctx.Clear;
+  if Clear then
+    if FDepthBuffer <> 0 then
+      Ctx.Clear
+    else
+      glClear(GL_COLOR_BUFFER_BIT);
   Ctx.Identity;
 end;
 
 procedure TTextureBuffer.StopRecording;
 begin
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, FLastFrameBuffer);
   Ctx.PopViewport;
   Ctx.Identity;
 end;

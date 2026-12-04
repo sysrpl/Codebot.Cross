@@ -55,7 +55,7 @@ type
       are vertex attributes 0, 1, 2, and so on in order. Without SetProgram
       they draw using a program from
       Ctx.Shaders named after the class, such as 'texvertexbuffer'.
-    TTextureBuffer renders to a texture through a framebuffer with a depth buffer
+    TTextureBuffer renders to a texture through a framebuffer with an optional depth buffer
       between StartRecording and StopRecording
 
   Codebot.Render.World
